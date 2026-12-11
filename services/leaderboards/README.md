@@ -17,7 +17,7 @@ Pocket Lab deferred online leaderboards to a separate discussion. This service i
 ## Decided so far
 
 - **Cost scales with use.** No always-on servers. Nothing runs while no one is playing, and the first request after idle wakes the service.
-- **Hosting:** AWS, with infrastructure in Terraform. Deployment remains Project Hosting's responsibility.
+- **Hosting:** AWS, with infrastructure in Terraform owned by Project Hosting. The leaderboard's needs will be added to the [deployment contract](../../docs/DEPLOYMENT.md).
 - **Language:** Go. Chosen for low Lambda cost, fast cold starts, static typing, and its wide use for cloud services.
 - **Replay verification** runs in a separate system that can run headless games. The leaderboard only stores replays and records verdicts.
 

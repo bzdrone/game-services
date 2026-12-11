@@ -2,11 +2,11 @@
 
 The first working service: players get a guest identity and tokens, and can read, rename and delete their own player record. Nothing else depends on it yet, so it can be built, tested and deployed on its own.
 
-Status: proposed design. Not built.
+Status: built and tested locally with in-memory storage. The DynamoDB store and Lambda entry point compile but have not run on AWS. Not deployed.
 
 ## Why this first
 
-Every other service needs login. The Time to Spare leaderboard was the other candidate, but the game's score does not exist yet (its time bank is unbuilt). Guest login is small, useful on its own, and exercises the whole stack: Go on Lambda, the HTTP API, DynamoDB, signing keys, Terraform and tests.
+Every other service needs login. The Time to Spare leaderboard was the other candidate, but the game's score does not exist yet (its time bank is unbuilt). Guest login is small, useful on its own, and exercises the whole stack: Go on Lambda, the HTTP API, DynamoDB, signing keys, deployment and tests.
 
 ## In scope
 
@@ -16,7 +16,7 @@ Every other service needs login. The Time to Spare leaderboard was the other can
 - Publish the public keys that verify access tokens, as static files.
 - Flood resistance: clients do more work than the server, and bad requests are rejected as cheaply as possible (see [Flood resistance](#flood-resistance)).
 - A local development server, automated tests, and a small command-line client that exercises the whole flow.
-- A Terraform module describing the AWS resources, for Project Hosting to deploy to a development environment.
+- A [deployment contract](../../docs/DEPLOYMENT.md) describing what the service needs, so Project Hosting can deploy it to a development environment with its own Terraform.
 
 ## Out of scope
 
@@ -64,7 +64,7 @@ POST /v1/players {"challenge": "1797000120.20.q3....Zk...", "nonce": 81723}
 **Signing keys:**
 
 - The RSA private key and the HMAC key (for refresh tokens and challenges) are stored in SSM Parameter Store as SecureStrings, using the AWS-managed key, so there is no monthly charge.
-- An operator generates it once, outside Terraform, so the private key never enters Terraform state. Terraform references only the parameter name.
+- An operator generates them once, outside Terraform, so the private keys never enter Terraform state. Terraform references only the parameter names.
 - The function loads the key at cold start.
 - The public key is published as a static JWKS file, with a static OpenID configuration file naming it, so API Gateway's authorizer can fetch it.
 - Rotation: add a new key with a new `kid`, publish both public keys, sign with the new one, and remove the old one after 15 minutes. Not automated in this slice.
@@ -86,7 +86,7 @@ One DynamoDB table, on-demand billing, with partition key `pk` and sort key `sk`
 | Refresh token | `PLAYER#<player ID>` | `REFRESH#<token ID>` | secret hash, created at, last used at |
 
 - Deleting a player queries its partition and deletes every item.
-- Banning sets the status, which makes `POST /v1/sessions` refuse new access tokens. Existing access tokens run out within 15 minutes.
+- Banning (not built yet) sets the status and deletes the player's refresh tokens, so `POST /v1/sessions` refuses new access tokens without reading the profile. Existing access tokens run out within 15 minutes.
 - Refresh token IDs are 128 random bits, base32-encoded, prefixed `r_`.
 - Player IDs are derived from the proof-of-work challenge: its 16 random bytes, base32-encoded, prefixed `p_`. Creating the player is a conditional write that fails if the ID exists, so replaying a solved challenge cannot create a second player and needs no separate record of used challenges.
 
@@ -105,8 +105,9 @@ internal/login/    player logic and display names
 internal/pow/      proof-of-work challenges: issue, verify, solve
 internal/tokens/   JWT signing and verification, JWKS, refresh tokens, HMAC tags
 internal/store/    storage interface, DynamoDB and in-memory versions
-deploy/terraform/  module describing the AWS resources
 ```
+
+No infrastructure code lives here; see [AWS resources](#aws-resources).
 
 Dependencies (approved):
 
@@ -137,7 +138,7 @@ go test ./...
 
 ## AWS resources
 
-The Terraform module in this repository describes the resources without any account details. Project Hosting's private configuration uses the module and runs reviewed applies, the same pattern as its S3/CloudFront site module.
+Project Hosting owns the Terraform: a reusable module for a Lambda function behind an HTTP API, and a private deployment that uses it and runs reviewed applies, the same pattern as its S3/CloudFront site module. This repository describes what the service needs in the [deployment contract](../../docs/DEPLOYMENT.md). In outline:
 
 - **DynamoDB table:** on-demand.
 - **Lambda function:**
@@ -229,7 +230,7 @@ At 20 requests per second, about 1.7 million requests a day reach API Gateway. M
 ## Done when
 
 1. Unit tests pass, and the local server and client complete create → me → refresh → rename → delete.
-2. Project Hosting has reviewed and applied the Terraform plan for a development environment.
+2. Project Hosting has reviewed and applied its Terraform for a development environment, following the [deployment contract](../../docs/DEPLOYMENT.md).
 3. The client completes the same flow against the development deployment.
 4. After the test, the account shows no idle charges from these resources beyond storage and logs.
 5. Requests with missing or forged tokens are rejected without invoking the function, confirmed in the function's invocation metrics.

@@ -2,7 +2,7 @@
 
 A project for online services used by games. Pocket Lab is a potential first client, but Game Services is a separate project intended to be usable by other games too.
 
-This is a rough design, not an implementation. Early brainstorming chose AWS, scale-to-zero serverless hosting and Go, and sketched login, server registration and search, and leaderboards. No API contract has been finalized.
+Early brainstorming chose AWS, scale-to-zero serverless hosting and Go, and sketched login, server registration and search, and leaderboards. Guest login is built and runs locally; the rest is rough design. See [Status](#status).
 
 ## Service ideas
 
@@ -21,7 +21,7 @@ These are candidate capabilities, not a promise to build them all in the first r
 
 ## Proposed shared design
 
-Nothing below is built or deployed.
+Nothing below is deployed. Guest login implements the parts it needs.
 
 - **Cost follows use.** Nothing runs while no one is playing: no servers, NAT gateways, load balancers or database instances. The first request after idle wakes the service.
 - **One API.** An API Gateway HTTP API in front of one Go Lambda function that handles every route. One shared function means fewer cold starts at low traffic. Routes are versioned (`/v1/...`).
@@ -29,7 +29,7 @@ Nothing below is built or deployed.
 - **Identity:** the [login service](services/login/README.md) issues guest identities and short-lived access tokens. The other services require those tokens.
 - **Flood resistance:** clients do more work than the server. Requests are rejected in order of cost (throttling, then API Gateway's token check, then cheap checks in the function, then the database); unauthenticated writes need a proof of work; public reads are static files on CloudFront. Details in the [first slice](services/login/first-slice.md#flood-resistance).
 - **Limits:** throttling on the API stage is the main abuse limit. Project Hosting's account-wide budget cutoff would turn the API off too; see [Leaderboards](services/leaderboards/README.md#budget-cutoff-proposed).
-- **Hosting:** AWS with Terraform, owned by Project Hosting. A hosting request will follow once this design settles.
+- **Hosting:** AWS. Project Hosting owns all the Terraform: a reusable module for a Lambda function behind an HTTP API, and the deployment itself. This repository states what the services need in the [deployment contract](docs/DEPLOYMENT.md), and holds no infrastructure code.
 
 Proposed order:
 
@@ -62,7 +62,7 @@ Payments stay on the platforms, which handle cards and refunds. Income is still 
 
 - Game Services owns its service behavior, API and data design.
 - Pocket Lab remains a separate game and potential client; integration requires an agreed interface.
-- Project Hosting owns its deployment targets and infrastructure. Coordinate deployment separately; no deployment is configured here.
+- Project Hosting owns deployment targets, infrastructure code, Terraform state and applies. Game Services owns the code, the build and the [deployment contract](docs/DEPLOYMENT.md); a release that changes the contract says so, and hosting updates the deployment first. No deployment is configured here.
 - This repository aims for public release, though that is not yet decided. Private working notes live in a separate, git-ignored `local/` repository; see [AGENTS.md](AGENTS.md). Do not publish, deploy, or push without explicit approval and the required review. Do not put credentials, personal player data, or production configuration in the repository.
 
 ## Initial design questions
