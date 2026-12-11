@@ -36,6 +36,26 @@ Proposed order:
 2. Server registration and search, when a multiplayer Pocket Lab game needs them.
 3. Scheduled matchmaking, building on player identities and the server list.
 
+## Funding (proposed)
+
+Hosting costs money once people use the services. The spending model:
+
+1. **A personal monthly cap.** The author fronts up to a fixed amount each month. When spending passes it, the budget cutoff shuts the services down until the cap is raised or the next month starts.
+2. **Revenue raises the cap.** Higher hosting costs are only affordable with income, such as Patreon. The cap is raised deliberately to match income, never automatically.
+
+The cutoff is not a hard limit. Billing data lags by hours, so spending can overshoot before shutdown. A few charges continue while the services are off, such as stored data and DNS. The cap covers the whole AWS account, so these services share it with other hosted projects.
+
+The plan is to ask for support, not to sell access, so that a paused or shut-down service does not break a promise to paying players.
+
+- **First: Patreon.** A Patreon page for supporters. Since August 2025, Patreon takes a 10% platform fee from new creators, plus payment processing (checked December 2026).
+- **To investigate: Ko-fi.** One-off tips and memberships; not yet evaluated or planned.
+- **Later: itch.io.** "Pay what you want" or donations on a game's itch.io page, once Pocket Lab has something worth downloading.
+- **Later: project-hosted game servers.** Players host servers at first. Servers run by the project are added only once player funding, such as Patreon, can pay for them. Funding goes into one pool, and the pool sets how many shared, public servers the project can run. Supporters do not get private servers; anyone who wants a private server hosts their own.
+- **Not planned:** taking payments directly, selling server time, or selling through Steam.
+- **Possible later:** linking a Patreon membership to a player account for supporter perks. This would be another linked provider in the [login service](services/login/README.md). Only a supporter flag would be stored, never payment details.
+
+Payments stay on the platforms, which handle cards and refunds. Income is still taxable; get tax advice once money comes in.
+
 ## Boundaries
 
 - Game Services owns its service behavior, API and data design.
@@ -48,7 +68,6 @@ Proposed order:
 - Who can create a scheduled session: a player, a game, or the service? Is it public, invite-only, or both?
 - Do players propose times, publish availability, or join an already scheduled session? How are confirmations, cancellations and reminders handled?
 - What player counts, time zones, regions, and game/server requirements matter? Who hosts the actual game session?
-- Who runs game servers first: players, the author on AWS, or both?
 - What platforms should the first client support, and how will the handheld make HTTPS requests?
 
 ## Status
