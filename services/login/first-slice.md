@@ -99,8 +99,10 @@ go.mod
 cmd/api/        Lambda entry point: adapts API Gateway events to net/http
 cmd/local/      local HTTP server with an in-memory store
 cmd/gsclient/   command-line client: create, me, refresh, rename, delete
+cmd/gskeys/     key setup: creates both keys in SSM and writes the .well-known files
 internal/app/      wires the service from keys and settings; serves .well-known locally
 internal/httpapi/  routes, request parsing, error responses
+internal/keys/     key generation and stored formats; key setup behind a storage interface
 internal/login/    player logic and display names
 internal/pow/      proof-of-work challenges: issue, verify, solve
 internal/tokens/   JWT signing and verification, JWKS, refresh tokens, HMAC tags

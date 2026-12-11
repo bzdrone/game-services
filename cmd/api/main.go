@@ -15,11 +15,7 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/rsa"
-	"crypto/x509"
 	"encoding/base64"
-	"encoding/pem"
-	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -36,6 +32,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 
 	"gameservices/internal/app"
+	"gameservices/internal/keys"
 	"gameservices/internal/store"
 )
 
@@ -95,7 +92,7 @@ func setup(ctx context.Context) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	signingKey, err := parseRSAKey(keyPEM)
+	signingKey, err := keys.ParseSigningKey(keyPEM)
 	if err != nil {
 		return nil, err
 	}
@@ -103,9 +100,9 @@ func setup(ctx context.Context) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	macKey, err := base64.StdEncoding.DecodeString(strings.TrimSpace(macB64))
+	macKey, err := keys.ParseMACKey(macB64)
 	if err != nil {
-		return nil, fmt.Errorf("MAC key: %w", err)
+		return nil, err
 	}
 
 	built, err := app.Build(app.Settings{
@@ -128,22 +125,6 @@ func loadParam(ctx context.Context, client *ssm.Client, name string) (string, er
 		return "", fmt.Errorf("SSM parameter %s: %w", name, err)
 	}
 	return aws.ToString(out.Parameter.Value), nil
-}
-
-func parseRSAKey(pemText string) (*rsa.PrivateKey, error) {
-	block, _ := pem.Decode([]byte(pemText))
-	if block == nil {
-		return nil, errors.New("signing key: no PEM block")
-	}
-	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
-	if err != nil {
-		return nil, fmt.Errorf("signing key: %w", err)
-	}
-	key, ok := parsed.(*rsa.PrivateKey)
-	if !ok {
-		return nil, errors.New("signing key: not an RSA key")
-	}
-	return key, nil
 }
 
 // serve adapts one API Gateway event to the handler.

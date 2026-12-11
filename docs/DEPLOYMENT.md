@@ -73,7 +73,16 @@ Two SSM Parameter Store SecureStrings, using the AWS-managed key (no monthly cha
 
 - Created once by an operator, outside Terraform, so the private keys never enter Terraform state. Terraform refers to the parameter names only.
 - Replacing the HMAC key signs out every player, since their refresh tokens stop verifying. Replacing the signing key needs the rotation steps in the [first slice](../services/login/first-slice.md#tokens).
-- *Proposed, not built:* a command in this repository that generates both keys, writes them to SSM, and writes the two `.well-known` files from the public key, so the private keys are never written to disk.
+- `gskeys` in this repository does this. It generates both keys in memory, stores them as SecureStrings, reads the signing key back to check it, and writes the two `.well-known` files from the public key. Private keys are never written to disk or printed, and existing parameters are never replaced. Without `-yes` it only prints what it would do:
+
+  ```
+  go run ./cmd/gskeys create -issuer <issuer> -key-id <kid> \
+    -signing-key-param <name> -mac-key-param <name> \
+    -profile <profile> -region <region> -tag Project=... -tag Service=... \
+    -out out/well-known/<kid> [-yes]
+  ```
+
+  `gskeys files` rebuilds the two files from the stored signing key and changes nothing in AWS. The operator needs `ssm:GetParameter` and `ssm:PutParameter` on the two parameters, plus `ssm:AddTagsToResource` when tagging.
 
 ## HTTP API
 
@@ -108,7 +117,7 @@ At `ISSUER`, over HTTPS, as `application/json`:
 - `/.well-known/openid-configuration`, naming the issuer and `jwks_uri`
 - `/.well-known/jwks.json`, holding the public key with its `kid`
 
-Served from S3 behind CloudFront, so reading them never invokes the function. API Gateway's authorizer fetches them to check tokens. The issuer URL is permanent for the life of the tokens and keys: changing it signs everyone out. Whether it uses a custom domain or CloudFront's default domain is still open.
+Served from S3 behind CloudFront, so reading them never invokes the function. API Gateway's authorizer fetches them to check tokens, and also when the authorizer is created: the files must be served before the deployment that creates it. So the keys and these files come before the API's routes, not after. The issuer URL is permanent for the life of the tokens and keys: changing it signs everyone out. Whether it uses a custom domain or CloudFront's default domain is still open.
 
 ## Budget cutoff
 
