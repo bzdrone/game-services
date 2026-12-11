@@ -1,0 +1,9 @@
+# Game Services working notes
+
+Read README.md for scope and current status. This project is private and separate from Pocket Lab and Project Hosting.
+
+- Discuss API and integration changes across project boundaries; do not modify those projects or deploy infrastructure without an explicit request.
+- Treat identity, player information, server listings, score integrity, and opt-in scheduling as security and privacy concerns. Do not store secrets or real player data in the repository.
+- Do not publish or push without explicit approval and the required publication review. Do not commit without explicit approval.
+- Keep proposed features and unresolved design questions distinct from implemented behavior.
+- Each project's own instructions apply when working in that project. Do not transfer local-only lab material into a public or potentially public project without the required approval and review.

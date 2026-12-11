@@ -1,0 +1,5 @@
+# Local configuration and generated output
+.env
+.env.*
+!.env.example
+out/
