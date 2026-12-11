@@ -45,7 +45,7 @@ Environment variables, all required. The function refuses to start without them:
 | `SIGNING_KEY_ID` | The key ID (`kid`) put in access tokens and published in the JWKS |
 | `SIGNING_KEY_PARAM` | Name of the SSM parameter holding the RSA private key |
 | `MAC_KEY_PARAM` | Name of the SSM parameter holding the HMAC key |
-| `POW_DIFFICULTY` | Proof-of-work difficulty in leading zero bits, 0–32. Raising it during an attack needs only a configuration change |
+| `POW_DIFFICULTY` | Proof-of-work difficulty in leading zero bits, 0–32. Changing it updates the function's configuration, which today means an apply; [proposed](#proof-of-work-difficulty-at-run-time) to move to an SSM parameter |
 
 ## DynamoDB table
 
@@ -119,9 +119,50 @@ At `ISSUER`, over HTTPS, as `application/json`:
 
 Served from S3 behind CloudFront, so reading them never invokes the function. API Gateway's authorizer fetches them to check tokens, and also when the authorizer is created: the files must be served before the deployment that creates it. So the keys and these files come before the API's routes, not after. The issuer URL is permanent for the life of the tokens and keys: changing it signs everyone out. Whether it uses a custom domain or CloudFront's default domain is still open.
 
+## Operational settings (proposed)
+
+Status: proposed, not built. The development deployment manages every setting below through Terraform, and its function reads the difficulty from `POW_DIFFICULTY`.
+
+Some settings are infrastructure: they describe what exists and how it is wired, and change through a reviewed apply. Others are operational: an operator or the budget cutoff changes them while the service runs, in seconds and without an apply. Mixing the two means either a routine apply quietly undoes an operator's change, or an urgent change waits for a reviewed apply.
+
+| Infrastructure: changed by an apply | Operational: changed while running |
+|---|---|
+| Routes, the JWT authorizer and the issuer | The stage-wide throttle and each route's own throttle |
+| The table, permissions and key parameter names | The function's reserved concurrency (0 turns it off) |
+| The function's runtime, memory, timeout and environment | The proof-of-work difficulty |
+| Log retention | |
+
+What the service needs from the host:
+
+- **Named profiles.** The standard values are kept in code as named profiles and change through review like any other code: at least `normal` and `paused`. A profile sets the stage-wide throttle, every throttled route's own throttle, and the proof-of-work difficulty. An attack profile with lower throttles and a higher difficulty can follow when needed.
+- **Applies set values once.** A new deployment starts on `normal`. After that, a routine apply never changes the live operational values.
+- **One action switches profile.** Applying a profile changes every setting in it. `paused` must set every route's own throttle to zero as well as the stage-wide one, because a route's own limits override the stage's.
+- **The live state is visible.** A status check shows the live values, which profile they match, and any value that matches none. Plans no longer show these values, so this check takes their place.
+- **New routes get the current profile.** Applies leave route throttles alone, so a release that adds a route also applies the current profile. Until then the new route runs on the stage-wide throttle.
+- **Leaving `paused` is an explicit, approved action**, like any other recovery from the budget cutoff.
+
+How profiles are stored and applied is the host's choice. One way: the deployment writes the profiles to a plain SSM parameter, and a small command reads them and applies one to the stage and the difficulty parameter. The budget cutoff applies `paused` the same way.
+
+### Proof-of-work difficulty at run time
+
+Proposed change to the service, not built:
+
+- `POW_DIFFICULTY` is replaced by `POW_DIFFICULTY_PARAM`, the name of a plain String SSM parameter holding the difficulty, 0–32.
+- The function reads it when it starts and at most once a minute after that. If a later read fails, it keeps the last good value. It refuses to start if the first read fails or the value is out of range.
+- The function's role gains `ssm:GetParameter` on that parameter.
+- The deployment creates the parameter with the `normal` difficulty and ignores later changes to its value.
+- After a raise, a client that solved a challenge at the old difficulty gets `400 difficulty_raised` and fetches a new challenge, as it does today. Function instances may disagree for up to a minute.
+
 ## Budget cutoff
 
-The account's budget cutoff turns the API off by throttling the stage to zero and setting the function's reserved concurrency to 0 (proposed in [Leaderboards](../services/leaderboards/README.md#budget-cutoff-proposed)). The deployment's Terraform must ignore changes to those two settings, or a routine apply would turn the API back on. Turning it back on is an explicit, approved action.
+Proposed, not built. The development deployment is not covered by it, so it is for test players only.
+
+The account's budget cutoff turns the API off in two ways (first proposed in [Leaderboards](../services/leaderboards/README.md#budget-cutoff-proposed)):
+
+- It applies the `paused` profile, so API Gateway answers every request with `429` before the JWT authorizer or the function runs.
+- It sets the function's reserved concurrency to 0, so the function stays off even if the throttles change.
+
+Neither may be undone by a routine apply; see [Operational settings](#operational-settings-proposed). Turning the API back on is an explicit, approved action.
 
 ## Idle cost
 
@@ -131,4 +172,5 @@ With no traffic: table storage and logs only. No KMS customer keys, Secrets Mana
 
 - How the build reaches the deployment: a local file path, a release download, or a pipeline.
 - The issuer domain for real players: custom domain or CloudFront's default. The development deployment uses CloudFront's default.
+- Whether the account's Lambda concurrency quota allows setting reserved concurrency to 0.
 - Whether throttled and authorizer-rejected requests are billed. On the development deployment, rejected requests never invoked the function, and API Gateway counted the `401`s as requests but not the `404`s for unknown routes. The bill has not been checked.

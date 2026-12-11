@@ -217,6 +217,8 @@ At 20 requests per second, about 1.7 million requests a day reach API Gateway. M
 - Put CloudFront in front of the API so AWS WAF can be attached. AWS WAF cannot be attached to an HTTP API directly.
 - Lower throttle limits, or turn the API off with the budget-cutoff mechanism.
 
+Today, raising the difficulty or lowering throttles means a reviewed Terraform apply. The deployment contract's [operational settings](../../docs/DEPLOYMENT.md#operational-settings-proposed) propose switching named profiles while the service runs instead.
+
 ## Privacy
 
 - **Never log tokens.** Request logs carry IP addresses, so keep them for 7 days only.

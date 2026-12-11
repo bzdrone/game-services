@@ -66,12 +66,12 @@ Project Hosting already runs an account-wide budget cutoff: an AWS Budgets notif
 
 Proposal: add a second, separate subscriber to the same budget topic that turns the API off, leaving the tested video cutoff unchanged. It would:
 
-- throttle the HTTP API stage to zero, so requests are rejected before Lambda runs
-- set reserved concurrency to 0 on the API functions (setting 0 does not take from the account's concurrency pool)
+- throttle the HTTP API stage and every route to zero, so requests are rejected before Lambda runs
+- set reserved concurrency to 0 on the API functions (setting 0 should not take from the account's concurrency pool; not yet checked on a low-quota account)
 - disable the leaderboard's CloudFront distribution, if it has its own
 - stop the replay queue from feeding the replay system, or let that system honor the same signal
 
-Each of these settings must be ignored by normal Terraform applies, as the video cutoff does for CloudFront `enabled`. Otherwise an apply would silently turn the API back on. Recovery is an explicit, approved action.
+Each of these settings must be ignored by normal Terraform applies, as the video cutoff does for CloudFront `enabled`. Otherwise an apply would silently turn the API back on. Recovery is an explicit, approved action. The deployment contract's [operational settings](../../docs/DEPLOYMENT.md#operational-settings-proposed) propose how throttles stay adjustable while applies leave them alone.
 
 Limits: billing data lags by hours, so this is not a hard cap. Fast abuse is stopped by throttling, not by the budget. The budget covers the whole account, not just the API, and re-enabling after the threshold may not trigger another notification that month.
 
