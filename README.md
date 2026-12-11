@@ -27,6 +27,7 @@ Nothing below is built or deployed.
 - **One API.** An API Gateway HTTP API in front of one Go Lambda function that handles every route. One shared function means fewer cold starts at low traffic. Routes are versioned (`/v1/...`).
 - **Storage:** one DynamoDB on-demand table per service. Published read-only views, such as leaderboard top-N, are JSON files on S3 behind CloudFront.
 - **Identity:** the [login service](services/login/README.md) issues guest identities and short-lived access tokens. The other services require those tokens.
+- **Flood resistance:** clients do more work than the server. Requests are rejected in order of cost (throttling, then API Gateway's token check, then cheap checks in the function, then the database); unauthenticated writes need a proof of work; public reads are static files on CloudFront. Details in the [first slice](services/login/first-slice.md#flood-resistance).
 - **Limits:** throttling on the API stage is the main abuse limit. Project Hosting's account-wide budget cutoff would turn the API off too; see [Leaderboards](services/leaderboards/README.md#budget-cutoff-proposed).
 - **Hosting:** AWS with Terraform, owned by Project Hosting. A hosting request will follow once this design settles.
 
