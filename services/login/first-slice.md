@@ -2,7 +2,7 @@
 
 The first working service: players get a guest identity and tokens, and can read, rename and delete their own player record. Nothing else depends on it yet, so it can be built, tested and deployed on its own.
 
-Status: built, and deployed by Project Hosting to a development environment on 2026-12-10. Done-when items 1, 2, 3 and 5 are met; item 4 (no idle charges) still needs a check of the bill after an idle period. Since 2026-12-11 the deployed build is commit `c3c87be`, which includes `gskeys` and the shared key formats. Test players only; the budget cutoff does not cover the API yet.
+Status: built, and deployed by Project Hosting to a development environment on 2026-12-10. Done-when items 1, 2, 3 and 5 are met; item 4 (no idle charges) still needs a check of the bill after an idle period. Since 2026-12-11 the deployed build is commit `c1e61c4`, which reads the proof-of-work difficulty from an SSM parameter. Test players only; the budget cutoff does not cover the API yet.
 
 ## Why this first
 
@@ -219,7 +219,7 @@ The throttle rate in the formula is the sum the stage can actually let through. 
 - Put CloudFront in front of the API so AWS WAF can be attached. AWS WAF cannot be attached to an HTTP API directly.
 - Lower throttle limits, or turn the API off with the budget-cutoff mechanism.
 
-Today, raising the difficulty or lowering throttles means a reviewed Terraform apply. The deployment contract's [operational settings](../../docs/DEPLOYMENT.md#operational-settings-proposed) propose switching named profiles while the service runs instead.
+Raising the difficulty is an operational change: the function re-reads it from an SSM parameter at most once a minute, with no deployment. Lowering throttles still means a reviewed Terraform apply until the deployment contract's [operational settings](../../docs/DEPLOYMENT.md#operational-settings-proposed) are built.
 
 ## Privacy
 

@@ -47,7 +47,7 @@ Environment variables, all required. The function refuses to start without them:
 | `MAC_KEY_PARAM` | Name of the SSM parameter holding the HMAC key |
 | `POW_DIFFICULTY_PARAM` | Name of the SSM parameter holding the proof-of-work difficulty; see [Proof-of-work difficulty at run time](#proof-of-work-difficulty-at-run-time) |
 
-**Contract change, not yet deployed.** `POW_DIFFICULTY_PARAM` replaces `POW_DIFFICULTY`, which held the difficulty itself. The deployed build, `c3c87be`, still reads `POW_DIFFICULTY`; builds after it read only `POW_DIFFICULTY_PARAM` and refuse to start without it. Deploying such a build needs the difficulty parameter, the function's permission to read it, and the new variable in the same change.
+**Contract change, deployed 2026-12-11.** `POW_DIFFICULTY_PARAM` replaced `POW_DIFFICULTY`, which held the difficulty itself, from commit `c1e61c4`. Builds before it read only `POW_DIFFICULTY`, and later builds refuse to start without `POW_DIFFICULTY_PARAM`. So deploying across that commit, in either direction, changes the difficulty parameter, the function's permission to read it and the variable in the same change.
 
 ## DynamoDB table
 
@@ -128,7 +128,7 @@ Served from S3 behind CloudFront, so reading them never invokes the function. AP
 
 ## Operational settings (proposed)
 
-Status: proposed. The service side, reading the difficulty from a parameter, is built but not deployed; the host's side is not built. The development deployment manages every setting below through Terraform, and its deployed build reads the difficulty from `POW_DIFFICULTY`.
+Status: partly built. The proof-of-work difficulty is an operational setting on the development deployment since 2026-12-11. Profiles, the operator command and Terraform ignoring the throttles are not built yet, so the throttles and reserved concurrency are still managed through Terraform.
 
 Some settings are infrastructure: they describe what exists and how it is wired, and change through a reviewed apply. Others are operational: an operator or the budget cutoff changes them while the service runs, in seconds and without an apply. Mixing the two means either a routine apply quietly undoes an operator's change, or an urgent change waits for a reviewed apply.
 
@@ -158,7 +158,7 @@ The profile file and the operator command belong to the host. The budget cutoff 
 
 ### Proof-of-work difficulty at run time
 
-Built in the service, not yet deployed (see the [contract change](#lambda-function)):
+Built, and deployed to development on 2026-12-11 (see the [contract change](#lambda-function)):
 
 - `POW_DIFFICULTY_PARAM` names a plain String SSM parameter holding the difficulty as a decimal number from 0 to 32. Surrounding white space is ignored.
 - The function reads it when it starts and refuses to start if that read fails or the value is invalid.
