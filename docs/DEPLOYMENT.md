@@ -2,7 +2,7 @@
 
 What the Game Services API needs from whoever hosts it. This repository holds the code and this contract; it holds no infrastructure code, account details or deployment configuration.
 
-Status: covers the guest login [first slice](../services/login/first-slice.md). Project Hosting deployed a development environment from this contract on 2026-12-10; see the [first slice](../services/login/first-slice.md) for test results. Values marked *suggested* are starting points for the host to decide.
+Status: covers the guest login [first slice](../services/login/first-slice.md). Project Hosting deployed a development environment from this contract on 2026-12-10; see the [first slice](../services/login/first-slice.md) for test results. Since 2026-12-11 that deployment also has the [operational settings](#operational-settings), its own [budget cutoff](#budget-cutoff) and an issuer on the host's own domain. Values marked *suggested* are starting points for the host to decide.
 
 ## Who owns what
 
@@ -113,7 +113,7 @@ API Gateway HTTP API, payload format 2.0, one stage.
   Two limits of these throttles, found on the development deployment:
 
   - **The JWT authorizer acts before throttling.** With every throttle at zero, requests to `/v1/me` with a missing or fake token still got `401` from the authorizer, not `429`. So throttles do not limit requests the authorizer rejects; only API Gateway's account-wide limit does, and it is far higher. Whether those requests are billed is an [open question](#open-questions).
-  - **The stage default may apply to each route separately.** AWS's documentation does not say whether it is one limit shared by every route without its own throttle, or one limit for each. If it is per route, the three `/v1/me` routes allow 10 requests a second each, and the worst case is about 38 requests a second, not 10. Giving every route its own throttle, as the [profiles](#operational-settings-proposed) do, removes the doubt.
+  - **The stage default may apply to each route separately.** AWS's documentation does not say whether it is one limit shared by every route without its own throttle, or one limit for each. If it is per route, the three `/v1/me` routes allow 10 requests a second each, and the worst case is about 38 requests a second, not 10. Giving every route its own throttle removes the doubt. The development deployment's `normal` profile still leaves the three `/v1/me` routes on the stage default; the host accepted that uncertainty for development.
 
 - No CORS: clients are games, not web pages.
 
@@ -124,11 +124,25 @@ At `ISSUER`, over HTTPS, as `application/json`:
 - `/.well-known/openid-configuration`, naming the issuer and `jwks_uri`
 - `/.well-known/jwks.json`, holding the public key with its `kid`
 
-Served from S3 behind CloudFront, so reading them never invokes the function. API Gateway's authorizer fetches them to check tokens, and also when the authorizer is created: the files must be served before the deployment that creates it. So the keys and these files come before the API's routes, not after. The issuer URL is permanent for the life of the tokens and keys: changing it signs everyone out. Whether it uses a custom domain or CloudFront's default domain is still open.
+Served from S3 behind CloudFront, so reading them never invokes the function. API Gateway's authorizer fetches them to check tokens, and also when the authorizer is created: the files must be served before the deployment that creates it. So the keys and these files come before the API's routes, not after. The issuer URL should stay fixed for the life of the keys. Use a hostname on a domain the host controls, not CloudFront's default name, which belongs to one distribution: with its own hostname, the distribution behind it can be replaced without changing the issuer.
 
-## Operational settings (proposed)
+Changing the issuer still costs every player a token refresh:
+- **Access tokens:** they name the issuer, so the authorizer rejects every access token issued before the change with `401`.
+- **Refresh tokens:** they do not name the issuer. A client that refreshes once on a `401` gets a token naming the new issuer and carries on without signing in again.
 
-Status: partly built. The proof-of-work difficulty is an operational setting on the development deployment since 2026-12-11. Profiles, the operator command and Terraform ignoring the throttles are not built yet, so the throttles and reserved concurrency are still managed through Terraform.
+The development deployment moved from CloudFront's default name to the host's own domain on 2026-12-11, with the same keys. A session created before the move recovered after one refresh. Changing the issuer needs, in one approved change:
+1. the authorizer's issuer;
+2. the function's `ISSUER`;
+3. both files, rebuilt with `gskeys files`, with `issuer` and `jwks_uri` updated (`jwks.json` is unchanged).
+
+## Operational settings
+
+Status: built by the host and deployed to development on 2026-12-11. Every requirement below is met there:
+- **Profiles:** `normal` and `paused`, in a reviewed file in the host's deployment configuration.
+- **Applies:** the throttles, the reserved concurrency and the difficulty are set when they are created and ignored after that.
+- **Operator command:** `status` shows the live values and the profile they match, and `apply <profile>` switches profile.
+- **Leaving `paused`:** the command refuses unless the operator confirms it explicitly.
+- **Tested:** a paused round trip, with a plan taken while paused that showed no changes.
 
 Some settings are infrastructure: they describe what exists and how it is wired, and change through a reviewed apply. Others are operational: an operator or the budget cutoff changes them while the service runs, in seconds and without an apply. Mixing the two means either a routine apply quietly undoes an operator's change, or an urgent change waits for a reviewed apply.
 
@@ -143,7 +157,7 @@ What the service needs from the host:
 
 - **Named profiles.** The standard values are named profiles in one reviewed file in the host's deployment configuration, changed through review like any other code. The apply reads it for the starting values, and the operator command reads the same file, so there is one source. There are at least two profiles, `normal` and `paused`. Each profile sets:
   - the stage-wide throttle;
-  - a throttle for **every** route, not only the unauthenticated ones;
+  - an entry for **every** route, not only the unauthenticated ones: its own throttle, or explicitly the stage default;
   - the function's reserved concurrency: none for `normal`, 0 for `paused`;
   - the proof-of-work difficulty, once it is a [parameter](#proof-of-work-difficulty-at-run-time). `paused` leaves it unchanged.
 
@@ -169,14 +183,20 @@ Built, and deployed to development on 2026-12-11 (see the [contract change](#lam
 
 ## Budget cutoff
 
-Proposed, not built. The development deployment is not covered by it, so it is for test players only.
+Built by the host and deployed to development on 2026-12-11:
+- **Trigger:** the account's budget notification invokes the API's own cutoff function.
+- **Order:** the cutoff zeroes the throttles first, then the function's concurrency.
+- **Report:** it sends a status report, and failures raise an alarm.
+- **Recovery:** only manual and approved, by applying `normal`.
 
-The account's budget cutoff turns the API off in two ways (first proposed in [Leaderboards](../services/leaderboards/README.md#budget-cutoff-proposed)):
+It was tested by invoking the cutoff function directly with a synthetic notification. It has not been tested with a real budget notification, because that would also trigger the account's other cutoffs. It is best effort, not a spending cap.
+
+The cutoff turns the API off in two ways (first proposed in [Leaderboards](../services/leaderboards/README.md#budget-cutoff-proposed)):
 
 - It sets the stage-wide throttle and every route's throttle to zero, as the `paused` profile does. API Gateway then answers the routes without a login with `429`. On routes behind the JWT authorizer, the authorizer acts first: a missing, forged or expired token still gets `401`, and a valid token is expected to get `429` (not yet observed). None of these requests reaches the function.
 - It sets the function's reserved concurrency to 0, so the function stays off even if the throttles change. With only the function off, API Gateway answers requests that would reach it with `503`.
 
-Neither may be undone by a routine apply; see [Operational settings](#operational-settings-proposed). Turning the API back on is an explicit, approved action.
+Neither may be undone by a routine apply; see [Operational settings](#operational-settings). Turning the API back on is an explicit, approved action.
 
 Observed on the development deployment (2026-12-11), in a manual test that was fully reversed: reserved concurrency 0 can be set and removed even though the account's concurrency limit is low, and it took nothing from the account's pool. Zero throttles gave `429` on the routes without a login within 15 seconds, and `/v1/me` with a missing or fake token got `401`. The function ran no times while it was off or paused.
 
@@ -184,11 +204,10 @@ The cutoff stops the function and the database, not API Gateway. API Gateway cou
 
 ## Idle cost
 
-With no traffic: table storage and logs only. No KMS customer keys, Secrets Manager secrets, NAT gateways, load balancers, provisioned concurrency or always-on instances.
+With no traffic: table storage, logs, and the budget cutoff's two alarms. No KMS customer keys, Secrets Manager secrets, NAT gateways, load balancers, provisioned concurrency or always-on instances.
 
 ## Open questions
 
 - How the build reaches the deployment: a local file path, a release download, or a pipeline.
-- The issuer domain for real players: custom domain or CloudFront's default. The development deployment uses CloudFront's default.
-- **Whether throttled and authorizer-rejected requests are billed.** On the development deployment, rejected requests never invoked the function. API Gateway counted the `401`s and `429`s as requests, but not the `404`s for unknown routes. The bill has not been checked. This matters most for `401`s: because the authorizer acts before throttling, a flood of requests with bad tokens is not limited by the stage or route throttles. If such requests are billed, its cost is bounded only by API Gateway's account-wide limit, and the budget cutoff does not stop it. That would break the first slice's [bounded total spend](../services/login/first-slice.md#rules) rule.
-- Whether the stage default is one limit shared by every route without its own throttle, or one limit for each (see [HTTP API](#http-api)). Measuring it needs a request with a valid token, or giving every route its own throttle makes it moot.
+- **Whether throttled and authorizer-rejected requests are billed.** On the development deployment, rejected requests never invoked the function. API Gateway counted the `401`s and `429`s as requests, but not the `404`s for unknown routes. The bill check has started: a first, partial-day sample suggests the `401`s were not billed, and the `429`s are not yet on the bill. This matters most for `401`s: because the authorizer acts before throttling, a flood of requests with bad tokens is not limited by the stage or route throttles. If such requests are billed, its cost is bounded only by API Gateway's account-wide limit, and the budget cutoff does not stop it. That would break the first slice's [bounded total spend](../services/login/first-slice.md#rules) rule.
+- Whether the stage default is one limit shared by every route without its own throttle, or one limit for each (see [HTTP API](#http-api)). Measuring it needs a request with a valid token, or giving every route its own throttle makes it moot. The host accepted it unsettled for development.

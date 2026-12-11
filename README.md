@@ -74,7 +74,7 @@ Payments stay on the platforms, which handle cards and refunds. Income is still 
 
 ## Status
 
-- **Login, guest identity:** the first slice is built and its tests pass. Project Hosting deployed it to a development environment on AWS (2026-12-10), and the command-line client completed the full flow against it. Test players only; it is not for real players until the budget cutoff covers the API. See [services/login/first-slice.md](services/login/first-slice.md).
+- **Login, guest identity:** the first slice is built and its tests pass. Project Hosting deployed it to a development environment on AWS (2026-12-10), and the command-line client completed the full flow against it. Since 2026-12-11 the deployment has its own budget cutoff and an issuer on the host's own domain. Test players only; real players are a separate decision. See [services/login/first-slice.md](services/login/first-slice.md).
 - **Everything else:** rough design only.
 
 There is no production deployment and no remote repository.
