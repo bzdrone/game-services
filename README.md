@@ -2,7 +2,7 @@
 
 A project for online services used by games. Pocket Lab is a potential first client, but Game Services is a separate project intended to be usable by other games too.
 
-Early brainstorming chose AWS, scale-to-zero serverless hosting and Go, and sketched login, server registration and search, and leaderboards. Guest login is built and runs locally; the rest is rough design. See [Status](#status).
+Early brainstorming chose AWS, scale-to-zero serverless hosting and Go, and sketched login, server registration and search, and leaderboards. Guest login is built and has a development deployment for testing; the rest is rough design. See [Status](#status).
 
 ## Service ideas
 
@@ -21,7 +21,7 @@ These are candidate capabilities, not a promise to build them all in the first r
 
 ## Proposed shared design
 
-Nothing below is deployed. Guest login implements the parts it needs.
+Guest login implements the parts it needs, and only its development deployment exists. The rest is proposed.
 
 - **Cost follows use.** Nothing runs while no one is playing: no servers, NAT gateways, load balancers or database instances. The first request after idle wakes the service.
 - **One API.** An API Gateway HTTP API in front of one Go Lambda function that handles every route. One shared function means fewer cold starts at low traffic. Routes are versioned (`/v1/...`).
@@ -74,10 +74,10 @@ Payments stay on the platforms, which handle cards and refunds. Income is still 
 
 ## Status
 
-- **Login, guest identity:** the first slice runs locally with in-memory storage, and its tests pass. See [services/login/first-slice.md](services/login/first-slice.md). The DynamoDB store and Lambda entry point compile but have not run against AWS.
+- **Login, guest identity:** the first slice is built and its tests pass. Project Hosting deployed it to a development environment on AWS (2026-12-10), and the command-line client completed the full flow against it. Test players only; it is not for real players until the budget cutoff covers the API. See [services/login/first-slice.md](services/login/first-slice.md).
 - **Everything else:** rough design only.
 
-No accounts, infrastructure, remote repository or deployment exist.
+There is no production deployment and no remote repository.
 
 ## AI assistance
 

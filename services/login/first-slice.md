@@ -2,7 +2,7 @@
 
 The first working service: players get a guest identity and tokens, and can read, rename and delete their own player record. Nothing else depends on it yet, so it can be built, tested and deployed on its own.
 
-Status: built and tested locally with in-memory storage. The DynamoDB store and Lambda entry point compile but have not run on AWS. Not deployed.
+Status: built, and deployed by Project Hosting to a development environment on 2026-12-10. Done-when items 1, 2, 3 and 5 are met; item 4 (no idle charges) still needs a check of the bill after an idle period. The deployed build is from commit `c9e2c79`; `gskeys` and the shared key formats came later and have not been deployed. Test players only; the budget cutoff does not cover the API yet.
 
 ## Why this first
 
@@ -236,6 +236,12 @@ At 20 requests per second, about 1.7 million requests a day reach API Gateway. M
 3. The client completes the same flow against the development deployment.
 4. After the test, the account shows no idle charges from these resources beyond storage and logs.
 5. Requests with missing or forged tokens are rejected without invoking the function, confirmed in the function's invocation metrics.
+
+Results on the development deployment (2026-12-10):
+
+- The client created a guest player (proof of work at difficulty 16 took milliseconds), then me, refresh, rename, a refused rename (`400` from the function) and delete all succeeded.
+- Missing, garbage and forged tokens (a well-formed RS256 token with a fake signature) got `401` from API Gateway. An unknown path and an unknown method got `404` from API Gateway.
+- The function ran 8 times, exactly the client's 8 requests, with no errors. None of the 6 bad requests reached it. API Gateway's request count included the four `401`s but not the two `404`s.
 
 ## For Pocket Lab, later
 

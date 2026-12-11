@@ -2,7 +2,7 @@
 
 What the Game Services API needs from whoever hosts it. This repository holds the code and this contract; it holds no infrastructure code, account details or deployment configuration.
 
-Status: covers the guest login [first slice](../services/login/first-slice.md). Nothing has been deployed. Values marked *suggested* are starting points for the host to decide.
+Status: covers the guest login [first slice](../services/login/first-slice.md). Project Hosting deployed a development environment from this contract on 2026-12-10; see the [first slice](../services/login/first-slice.md) for test results. Values marked *suggested* are starting points for the host to decide.
 
 ## Who owns what
 
@@ -130,5 +130,5 @@ With no traffic: table storage and logs only. No KMS customer keys, Secrets Mana
 ## Open questions
 
 - How the build reaches the deployment: a local file path, a release download, or a pipeline.
-- The issuer domain: custom domain or CloudFront's default.
-- Whether throttled and authorizer-rejected requests are billed; test on the development deployment.
+- The issuer domain for real players: custom domain or CloudFront's default. The development deployment uses CloudFront's default.
+- Whether throttled and authorizer-rejected requests are billed. On the development deployment, rejected requests never invoked the function, and API Gateway counted the `401`s as requests but not the `404`s for unknown routes. The bill has not been checked.
