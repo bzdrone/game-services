@@ -39,7 +39,7 @@ All routes are under `/v1`, take and return JSON, and use HTTPS. Errors look lik
 Example:
 
 ```
-POST /v1/players {"challenge": "1797000120.q3....Zk...", "nonce": 81723}
+POST /v1/players {"challenge": "1797000120.20.q3....Zk...", "nonce": 81723}
 → 201 {"player_id": "p_7k2...", "display_name": "Pilot 4821",
        "refresh_token": "p_7k2....r_9fd....<secret>",
        "access_token": "eyJ...", "expires_in": 900}
@@ -99,20 +99,41 @@ go.mod
 cmd/api/        Lambda entry point: adapts API Gateway events to net/http
 cmd/local/      local HTTP server with an in-memory store
 cmd/gsclient/   command-line client: create, me, refresh, rename, delete
+internal/app/      wires the service from keys and settings; serves .well-known locally
 internal/httpapi/  routes, request parsing, error responses
-internal/login/    player and token logic
-internal/tokens/   JWT signing and verification, key loading
+internal/login/    player logic and display names
+internal/pow/      proof-of-work challenges: issue, verify, solve
+internal/tokens/   JWT signing and verification, JWKS, refresh tokens, HMAC tags
 internal/store/    storage interface, DynamoDB and in-memory versions
 deploy/terraform/  module describing the AWS resources
 ```
 
-Proposed dependencies, for approval before adding:
+Dependencies (approved):
 
 - `github.com/aws/aws-lambda-go`
 - AWS SDK for Go v2: DynamoDB and SSM clients
 - `github.com/golang-jwt/jwt/v5`
 
 Everything else, including RSA, HMAC and SHA-256, comes from the Go standard library.
+
+### Building and running locally
+
+The Lambda function runs on arm64, so its binary is cross-compiled for Linux on arm64. Go needs no C toolchain for this, so it builds the same way on Windows, macOS or Linux:
+
+```
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -tags lambda.norpc -trimpath -ldflags "-s -w" -o out/lambda/bootstrap ./cmd/api
+```
+
+The `provided.al2023` runtime runs a file named `bootstrap`. A zip made on Windows loses the file's executable flag. Package it with `build-lambda-zip` from `aws-lambda-go`, which sets the flag.
+
+To try the service locally:
+
+```
+go run ./cmd/local                  # listens on 127.0.0.1:8080, in-memory, keys regenerate on restart
+go run ./cmd/gsclient create        # solves a challenge, saves credentials to out/gsclient-state.json
+go run ./cmd/gsclient me | refresh | rename NAME | delete
+go test ./...
+```
 
 ## AWS resources
 
@@ -151,9 +172,9 @@ Goal: a flood of requests should cost the attacker more than it costs the servic
 
 Creating a guest is the only unauthenticated write, so the client pays for it with computation, on a challenge it cannot solve in advance.
 
-1. The client calls `GET /v1/challenges`. The function returns a challenge, `<expiry>.<random>.<tag>`, and the difficulty D. The random part is 16 fresh bytes; the expiry is 2 minutes ahead; the tag is an HMAC of both under a server key. Nothing is stored.
-2. The client finds a `nonce` such that `SHA-256(challenge | nonce)` starts with at least D zero bits.
-3. The client sends `POST /v1/players {"challenge": "...", "nonce": ...}`. The function checks, cheapest first: the tag, the expiry, then one SHA-256 hash.
+1. The client calls `GET /v1/challenges`. The function returns a challenge, `<expiry>.<D>.<random>.<tag>`, and the difficulty D. The random part is 16 fresh bytes; the expiry is 2 minutes ahead in Unix seconds; the tag is an HMAC of the other three fields under a server key. Nothing is stored.
+2. The client finds a `nonce` (an unsigned 64-bit integer) such that `SHA-256(challenge || nonce as 8 big-endian bytes)` starts with at least D zero bits.
+3. The client sends `POST /v1/players {"challenge": "...", "nonce": ...}`. The function checks, cheapest first: the tag, the expiry, that D is not below the current setting, then one SHA-256 hash.
 
 - **No precomputation:** the challenge is unpredictable and expires in 2 minutes, so solutions cannot be prepared ahead of time or stockpiled.
 - **No stored state:** the HMAC tag proves the server issued the challenge, so the server keeps no list of open challenges.

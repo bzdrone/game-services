@@ -53,7 +53,15 @@ Cognito supports Google and Facebook as built-in social providers. It hosts the 
 
 Revisit Cognito if maintaining the sign-in code becomes a burden, or if passwords or multi-factor sign-in are ever needed.
 
-### Linking from a handheld (device pairing)
+### Handhelds: sign in on a computer, copy the credentials (first approach)
+
+To save effort, handhelds start without their own sign-in flow. The player signs in or links an account on a Windows computer, which has a browser, and copies the resulting credentials file to the handheld (for example, by SD card or USB).
+
+- The computer should create a separate refresh token for the handheld rather than copying its own, so each device can be signed out on its own.
+- The credentials file is a bearer credential: anyone holding it can act as the player. Copy it directly between the player's own devices, not through shared folders or chat.
+- Device pairing, below, replaces this only if copying files proves too awkward.
+
+### Later: device pairing
 
 The handheld has no browser, so sign-in finishes on a phone or computer, like signing in a TV app:
 

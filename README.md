@@ -53,6 +53,7 @@ The plan is to ask for support, not to sell access, so that a paused or shut-dow
 - **Later: itch.io.** "Pay what you want" or donations on a game's itch.io page, once Pocket Lab has something worth downloading.
 - **Later: project-hosted game servers.** Players host servers at first. Servers run by the project are added only once player funding, such as Patreon, can pay for them. Funding goes into one pool, and the pool sets how many shared, public servers the project can run. Supporters do not get private servers; anyone who wants a private server hosts their own.
 - **Not planned:** taking payments directly, selling server time, or selling through Steam.
+- **To discuss:** whether a Patreon payment could start services back up after a budget cutoff, for example through a Patreon webhook. Questions include whether that conflicts with "the cap is raised deliberately, never automatically", how much one payment should buy, and whether payment notifications can be trusted and arrive in time.
 - **Possible later:** linking a Patreon membership to a player account for supporter perks. This would be another linked provider in the [login service](services/login/README.md). Only a supporter flag would be stored, never payment details.
 
 Payments stay on the platforms, which handle cards and refunds. Income is still taxable; get tax advice once money comes in.
@@ -73,7 +74,10 @@ Payments stay on the platforms, which handle cards and refunds. Income is still 
 
 ## Status
 
-Rough design only. No service code, accounts, infrastructure, remote repository, or deployment has been created.
+- **Login, guest identity:** the first slice runs locally with in-memory storage, and its tests pass. See [services/login/first-slice.md](services/login/first-slice.md). The DynamoDB store and Lambda entry point compile but have not run against AWS.
+- **Everything else:** rough design only.
+
+No accounts, infrastructure, remote repository or deployment exist.
 
 ## AI assistance
 

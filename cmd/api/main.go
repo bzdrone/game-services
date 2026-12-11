@@ -1,0 +1,199 @@
+// Command api is the Lambda entry point. It loads keys from SSM Parameter
+// Store at cold start and adapts API Gateway HTTP API (payload 2.0) events to
+// the net/http handler.
+//
+// Environment:
+//
+//	TABLE_NAME            DynamoDB table
+//	ISSUER                token issuer URL (where the .well-known files are served)
+//	SIGNING_KEY_ID        key ID published in the JWKS
+//	SIGNING_KEY_PARAM     SSM SecureString holding the RSA private key (PKCS#8 PEM)
+//	MAC_KEY_PARAM         SSM SecureString holding the HMAC key (base64, 32+ bytes)
+//	POW_DIFFICULTY        proof-of-work difficulty in leading zero bits
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+
+	"github.com/aws/aws-lambda-go/events"
+	"github.com/aws/aws-lambda-go/lambda"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/ssm"
+
+	"gameservices/internal/app"
+	"gameservices/internal/store"
+)
+
+func main() {
+	handler, err := setup(context.Background())
+	if err != nil {
+		log.Fatalf("startup: %v", err)
+	}
+	lambda.Start(func(ctx context.Context, ev events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error) {
+		return serve(ctx, handler, ev)
+	})
+}
+
+func setup(ctx context.Context) (http.Handler, error) {
+	cfg, err := config.LoadDefaultConfig(ctx)
+	if err != nil {
+		return nil, err
+	}
+	env := func(name string) (string, error) {
+		v := os.Getenv(name)
+		if v == "" {
+			return "", fmt.Errorf("%s is not set", name)
+		}
+		return v, nil
+	}
+	table, err := env("TABLE_NAME")
+	if err != nil {
+		return nil, err
+	}
+	issuer, err := env("ISSUER")
+	if err != nil {
+		return nil, err
+	}
+	keyID, err := env("SIGNING_KEY_ID")
+	if err != nil {
+		return nil, err
+	}
+	keyParam, err := env("SIGNING_KEY_PARAM")
+	if err != nil {
+		return nil, err
+	}
+	macParam, err := env("MAC_KEY_PARAM")
+	if err != nil {
+		return nil, err
+	}
+	diffS, err := env("POW_DIFFICULTY")
+	if err != nil {
+		return nil, err
+	}
+	difficulty, err := strconv.Atoi(diffS)
+	if err != nil {
+		return nil, fmt.Errorf("POW_DIFFICULTY: %w", err)
+	}
+
+	params := ssm.NewFromConfig(cfg)
+	keyPEM, err := loadParam(ctx, params, keyParam)
+	if err != nil {
+		return nil, err
+	}
+	signingKey, err := parseRSAKey(keyPEM)
+	if err != nil {
+		return nil, err
+	}
+	macB64, err := loadParam(ctx, params, macParam)
+	if err != nil {
+		return nil, err
+	}
+	macKey, err := base64.StdEncoding.DecodeString(strings.TrimSpace(macB64))
+	if err != nil {
+		return nil, fmt.Errorf("MAC key: %w", err)
+	}
+
+	built, err := app.Build(app.Settings{
+		Issuer:        issuer,
+		SigningKey:    signingKey,
+		SigningKeyID:  keyID,
+		MACKey:        macKey,
+		PowDifficulty: difficulty,
+		Store:         store.NewDynamoDB(dynamodb.NewFromConfig(cfg), table),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return built.Handler, nil
+}
+
+func loadParam(ctx context.Context, client *ssm.Client, name string) (string, error) {
+	out, err := client.GetParameter(ctx, &ssm.GetParameterInput{Name: aws.String(name), WithDecryption: aws.Bool(true)})
+	if err != nil {
+		return "", fmt.Errorf("SSM parameter %s: %w", name, err)
+	}
+	return aws.ToString(out.Parameter.Value), nil
+}
+
+func parseRSAKey(pemText string) (*rsa.PrivateKey, error) {
+	block, _ := pem.Decode([]byte(pemText))
+	if block == nil {
+		return nil, errors.New("signing key: no PEM block")
+	}
+	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("signing key: %w", err)
+	}
+	key, ok := parsed.(*rsa.PrivateKey)
+	if !ok {
+		return nil, errors.New("signing key: not an RSA key")
+	}
+	return key, nil
+}
+
+// serve adapts one API Gateway event to the handler.
+func serve(ctx context.Context, h http.Handler, ev events.APIGatewayV2HTTPRequest) (events.APIGatewayV2HTTPResponse, error) {
+	body := []byte(ev.Body)
+	if ev.IsBase64Encoded {
+		decoded, err := base64.StdEncoding.DecodeString(ev.Body)
+		if err != nil {
+			return events.APIGatewayV2HTTPResponse{StatusCode: http.StatusBadRequest}, nil
+		}
+		body = decoded
+	}
+	u := &url.URL{Path: ev.RawPath, RawQuery: ev.RawQueryString}
+	req, err := http.NewRequestWithContext(ctx, ev.RequestContext.HTTP.Method, u.String(), bytes.NewReader(body))
+	if err != nil {
+		return events.APIGatewayV2HTTPResponse{StatusCode: http.StatusBadRequest}, nil
+	}
+	for k, v := range ev.Headers {
+		req.Header.Set(k, v)
+	}
+	req.ContentLength = int64(len(body))
+	req.RemoteAddr = ev.RequestContext.HTTP.SourceIP
+
+	w := &responseWriter{header: http.Header{}, status: http.StatusOK}
+	h.ServeHTTP(w, req)
+
+	headers := map[string]string{}
+	for k, v := range w.header {
+		headers[k] = strings.Join(v, ",")
+	}
+	return events.APIGatewayV2HTTPResponse{StatusCode: w.status, Headers: headers, Body: w.body.String()}, nil
+}
+
+type responseWriter struct {
+	header      http.Header
+	body        bytes.Buffer
+	status      int
+	wroteHeader bool
+}
+
+func (w *responseWriter) Header() http.Header { return w.header }
+
+func (w *responseWriter) WriteHeader(status int) {
+	if !w.wroteHeader {
+		w.status = status
+		w.wroteHeader = true
+	}
+}
+
+func (w *responseWriter) Write(b []byte) (int, error) {
+	w.WriteHeader(http.StatusOK)
+	return w.body.Write(b)
+}

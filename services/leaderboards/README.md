@@ -33,7 +33,7 @@ Game ──POST run──► API Gateway HTTP API ──► Lambda (Go) ──�
 Replay system ──verdict──► private route ──► Lambda (Go)
 ```
 
-- **Compute:** the shared Go Lambda function, using the OS-only runtime (`provided.al2023`) with a compiled `bootstrap` binary, probably on arm64. Not attached to a VPC.
+- **Compute:** the shared Go Lambda function, using the OS-only runtime (`provided.al2023`) with a compiled `bootstrap` binary, on arm64 (Graviton), which costs less per millisecond than x86. Not attached to a VPC.
 - **Front door:** API Gateway HTTP API, the cheapest option with built-in throttling. A REST API and WAF are deferred because they add fixed or higher costs.
 - **Reads:** after each accepted score, write the board's top N to S3 as JSON and serve it through CloudFront, possibly using Project Hosting's private S3/CloudFront module. Reading the board never invokes Lambda.
 - **Storage:** DynamoDB on-demand, with one partition per board and score as the sort key. Open question: PostgreSQL is more common in job postings; Aurora Serverless can pause when idle but resumes slowly.
