@@ -3,3 +3,6 @@
 .env.*
 !.env.example
 out/
+
+# Private layer: a separate private repository, never published
+local/
