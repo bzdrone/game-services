@@ -13,6 +13,8 @@ No implementation or API exists yet. Everything below is a proposed rough design
 
 ## Guest identity (first version)
 
+The detailed design for building this is the [first slice](first-slice.md).
+
 1. On first launch the game calls `POST /v1/players`. The service creates a random player ID and a long-lived refresh token, stores only a hash of the token, and returns both. The game saves them locally.
 2. The game calls `POST /v1/sessions` with the refresh token to get an access token valid for about 15 minutes. It repeats this as needed.
 3. Other services accept the access token as a bearer token and read the player ID from it.

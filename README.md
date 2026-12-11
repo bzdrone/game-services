@@ -32,7 +32,7 @@ Nothing below is built or deployed.
 
 Proposed order:
 
-1. Guest login and the Time to Spare leaderboard (the game already exists).
+1. Guest login, designed in detail as the [first slice](services/login/first-slice.md), then the Time to Spare leaderboard once the game's score exists.
 2. Server registration and search, when a multiplayer Pocket Lab game needs them.
 3. Scheduled matchmaking, building on player identities and the server list.
 
@@ -73,6 +73,10 @@ Payments stay on the platforms, which handle cards and refunds. Income is still 
 ## Status
 
 Rough design only. No service code, accounts, infrastructure, remote repository, or deployment has been created.
+
+## AI assistance
+
+AI tools help with this project; see [AI-ASSISTANCE.md](AI-ASSISTANCE.md). The project contains code and documentation only, with no generated media.
 
 ## License
 
