@@ -20,7 +20,7 @@ type Settings struct {
 	SigningKey     *rsa.PrivateKey
 	SigningKeyID   string
 	MACKey         []byte
-	PowDifficulty  int
+	PowDifficulty  pow.Difficulty
 	AccessTokenTTL time.Duration
 	ChallengeTTL   time.Duration
 	Store          store.Store

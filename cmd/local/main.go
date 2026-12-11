@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"gameservices/internal/app"
+	"gameservices/internal/pow"
 	"gameservices/internal/store"
 )
 
@@ -37,7 +38,7 @@ func main() {
 		SigningKey:    key,
 		SigningKeyID:  keyID,
 		MACKey:        macKey,
-		PowDifficulty: *difficulty,
+		PowDifficulty: pow.Fixed(*difficulty),
 		Store:         store.NewMemory(),
 	})
 	if err != nil {

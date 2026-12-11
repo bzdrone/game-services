@@ -55,7 +55,7 @@ func newHarness(t *testing.T) *harness {
 	st := &countingStore{Store: store.NewMemory()}
 	built, err := app.Build(app.Settings{
 		Issuer: "http://test.invalid", SigningKey: key, SigningKeyID: "k1",
-		MACKey: macKey, PowDifficulty: 8, Store: st,
+		MACKey: macKey, PowDifficulty: pow.Fixed(8), Store: st,
 	})
 	if err != nil {
 		t.Fatal(err)

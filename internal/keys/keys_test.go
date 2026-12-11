@@ -179,7 +179,7 @@ func TestCreatedKeysWorkWithTheService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	built, err := app.Build(app.Settings{Issuer: s.Issuer, SigningKey: signing, SigningKeyID: s.KeyID, MACKey: mac, PowDifficulty: 4, Store: store.NewMemory()})
+	built, err := app.Build(app.Settings{Issuer: s.Issuer, SigningKey: signing, SigningKeyID: s.KeyID, MACKey: mac, PowDifficulty: pow.Fixed(4), Store: store.NewMemory()})
 	if err != nil {
 		t.Fatal(err)
 	}

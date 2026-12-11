@@ -16,7 +16,7 @@ func newIssuer(t *testing.T, difficulty int, now *time.Time) *Issuer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	i, err := NewIssuer(mac, difficulty, 2*time.Minute, func() time.Time { return *now })
+	i, err := NewIssuer(mac, Fixed(difficulty), 2*time.Minute, func() time.Time { return *now })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,8 +91,8 @@ func TestRejections(t *testing.T) {
 func TestRaisedDifficultyRejectsOlderChallenges(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	mac, _ := tokens.NewMAC(bytes.Repeat([]byte{7}, 32))
-	low, _ := NewIssuer(mac, 4, 2*time.Minute, func() time.Time { return now })
-	high, _ := NewIssuer(mac, 12, 2*time.Minute, func() time.Time { return now })
+	low, _ := NewIssuer(mac, Fixed(4), 2*time.Minute, func() time.Time { return now })
+	high, _ := NewIssuer(mac, Fixed(12), 2*time.Minute, func() time.Time { return now })
 	c, _ := low.IssueChallenge()
 	nonce := Solve(c.Value, c.Difficulty)
 	if _, err := high.VerifySolution(c.Value, nonce); !errors.Is(err, ErrDifficultyTooLow) {

@@ -45,7 +45,9 @@ Environment variables, all required. The function refuses to start without them:
 | `SIGNING_KEY_ID` | The key ID (`kid`) put in access tokens and published in the JWKS |
 | `SIGNING_KEY_PARAM` | Name of the SSM parameter holding the RSA private key |
 | `MAC_KEY_PARAM` | Name of the SSM parameter holding the HMAC key |
-| `POW_DIFFICULTY` | Proof-of-work difficulty in leading zero bits, 0–32. Changing it updates the function's configuration, which today means an apply; [proposed](#proof-of-work-difficulty-at-run-time) to move to an SSM parameter |
+| `POW_DIFFICULTY_PARAM` | Name of the SSM parameter holding the proof-of-work difficulty; see [Proof-of-work difficulty at run time](#proof-of-work-difficulty-at-run-time) |
+
+**Contract change, not yet deployed.** `POW_DIFFICULTY_PARAM` replaces `POW_DIFFICULTY`, which held the difficulty itself. The deployed build, `c3c87be`, still reads `POW_DIFFICULTY`; builds after it read only `POW_DIFFICULTY_PARAM` and refuse to start without it. Deploying such a build needs the difficulty parameter, the function's permission to read it, and the new variable in the same change.
 
 ## DynamoDB table
 
@@ -59,7 +61,7 @@ Environment variables, all required. The function refuses to start without them:
 The function's role needs only:
 
 - **DynamoDB, on this table only:** `GetItem`, `PutItem`, `UpdateItem`, `Query`, `BatchWriteItem`. Creating a player uses `TransactWriteItems`, which is authorized by `PutItem` on each item.
-- **SSM:** `ssm:GetParameter` on the two key parameters only. The parameters use the AWS-managed key, which should need no separate KMS permission; confirm on the first apply.
+- **SSM:** `ssm:GetParameter` on the two key parameters and the difficulty parameter only. The parameters use the AWS-managed key, which should need no separate KMS permission; confirm on the first apply.
 - **Logs:** writing to its own log group.
 
 ## Key parameters
@@ -126,7 +128,7 @@ Served from S3 behind CloudFront, so reading them never invokes the function. AP
 
 ## Operational settings (proposed)
 
-Status: proposed, not built. The development deployment manages every setting below through Terraform, and its function reads the difficulty from `POW_DIFFICULTY`.
+Status: proposed. The service side, reading the difficulty from a parameter, is built but not deployed; the host's side is not built. The development deployment manages every setting below through Terraform, and its deployed build reads the difficulty from `POW_DIFFICULTY`.
 
 Some settings are infrastructure: they describe what exists and how it is wired, and change through a reviewed apply. Others are operational: an operator or the budget cutoff changes them while the service runs, in seconds and without an apply. Mixing the two means either a routine apply quietly undoes an operator's change, or an urgent change waits for a reviewed apply.
 
@@ -156,13 +158,14 @@ The profile file and the operator command belong to the host. The budget cutoff 
 
 ### Proof-of-work difficulty at run time
 
-Proposed change to the service, not built:
+Built in the service, not yet deployed (see the [contract change](#lambda-function)):
 
-- `POW_DIFFICULTY` is replaced by `POW_DIFFICULTY_PARAM`, the name of a plain String SSM parameter holding the difficulty, 0–32.
-- The function reads it when it starts and at most once a minute after that. If a later read fails, it keeps the last good value. It refuses to start if the first read fails or the value is out of range.
-- The function's role gains `ssm:GetParameter` on that parameter.
+- `POW_DIFFICULTY_PARAM` names a plain String SSM parameter holding the difficulty as a decimal number from 0 to 32. Surrounding white space is ignored.
+- The function reads it when it starts and refuses to start if that read fails or the value is invalid.
+- After that, the first request that arrives a minute or more after the last read reads it again, with a 2-second limit. If that read fails or the value is invalid, the function keeps the last good value, logs why, and does not try again for another minute. A change of value is logged too.
+- The function's role needs `ssm:GetParameter` on that parameter.
 - The deployment creates the parameter with the `normal` difficulty and ignores later changes to its value.
-- After a raise, a client that solved a challenge at the old difficulty gets `400 difficulty_raised` and fetches a new challenge, as it does today. Function instances may disagree for up to a minute.
+- After a raise, a client that solved a challenge at the old difficulty gets `400 difficulty_raised` and fetches a new challenge, as it does today. A challenge issued at a higher difficulty is still accepted after a lowering. Function instances may disagree for up to a minute.
 
 ## Budget cutoff
 

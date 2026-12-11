@@ -49,14 +49,18 @@ type Challenge struct {
 // Issuer issues and checks challenges.
 type Issuer struct {
 	mac        *tokens.MAC
-	difficulty int
+	difficulty Difficulty
 	ttl        time.Duration
 	now        func() time.Time
 }
 
-// NewIssuer returns an Issuer. now may be nil to use the system clock.
-func NewIssuer(mac *tokens.MAC, difficulty int, ttl time.Duration, now func() time.Time) (*Issuer, error) {
-	if difficulty < 0 || difficulty > MaxDifficulty {
+// NewIssuer returns an Issuer that reads difficulty for every challenge it
+// issues or checks. now may be nil to use the system clock.
+func NewIssuer(mac *tokens.MAC, difficulty Difficulty, ttl time.Duration, now func() time.Time) (*Issuer, error) {
+	if difficulty == nil {
+		return nil, errors.New("pow: no difficulty")
+	}
+	if d := difficulty.Current(); d < 0 || d > MaxDifficulty {
 		return nil, errors.New("pow: difficulty out of range")
 	}
 	if ttl <= 0 {
@@ -70,18 +74,22 @@ func NewIssuer(mac *tokens.MAC, difficulty int, ttl time.Duration, now func() ti
 
 // IssueChallenge returns a fresh challenge at the current difficulty.
 func (i *Issuer) IssueChallenge() (Challenge, error) {
+	difficulty := i.difficulty.Current()
+	if difficulty < 0 || difficulty > MaxDifficulty {
+		return Challenge{}, errors.New("pow: difficulty out of range")
+	}
 	raw := make([]byte, randomBytes)
 	if _, err := rand.Read(raw); err != nil {
 		return Challenge{}, err
 	}
 	exp := i.now().Add(i.ttl).Truncate(time.Second)
 	expS := strconv.FormatInt(exp.Unix(), 10)
-	diffS := strconv.Itoa(i.difficulty)
+	diffS := strconv.Itoa(difficulty)
 	rnd := base64.RawURLEncoding.EncodeToString(raw)
 	tag := i.mac.Tag(purpose, expS, diffS, rnd)
 	return Challenge{
 		Value:      expS + "." + diffS + "." + rnd + "." + tag,
-		Difficulty: i.difficulty,
+		Difficulty: difficulty,
 		ExpiresAt:  exp,
 	}, nil
 }
@@ -105,7 +113,7 @@ func (i *Issuer) VerifySolution(challenge string, nonce uint64) ([]byte, error) 
 	if i.now().Unix() > exp {
 		return nil, ErrChallengeExpired
 	}
-	if diff < i.difficulty {
+	if diff < i.difficulty.Current() {
 		return nil, ErrDifficultyTooLow
 	}
 	if !HasEnoughWork(challenge, nonce, diff) {

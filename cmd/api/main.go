@@ -1,6 +1,7 @@
-// Command api is the Lambda entry point. It loads keys from SSM Parameter
-// Store at cold start and adapts API Gateway HTTP API (payload 2.0) events to
-// the net/http handler.
+// Command api is the Lambda entry point. It loads keys and the proof-of-work
+// difficulty from SSM Parameter Store at cold start, re-reads the difficulty
+// at most once a minute, and adapts API Gateway HTTP API (payload 2.0) events
+// to the net/http handler.
 //
 // Environment:
 //
@@ -9,7 +10,7 @@
 //	SIGNING_KEY_ID        key ID published in the JWKS
 //	SIGNING_KEY_PARAM     SSM SecureString holding the RSA private key (PKCS#8 PEM)
 //	MAC_KEY_PARAM         SSM SecureString holding the HMAC key (base64, 32+ bytes)
-//	POW_DIFFICULTY        proof-of-work difficulty in leading zero bits
+//	POW_DIFFICULTY_PARAM  SSM String holding the proof-of-work difficulty in leading zero bits (0–32)
 package main
 
 import (
@@ -21,7 +22,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"strconv"
 	"strings"
 
 	"github.com/aws/aws-lambda-go/events"
@@ -33,6 +33,7 @@ import (
 
 	"gameservices/internal/app"
 	"gameservices/internal/keys"
+	"gameservices/internal/pow"
 	"gameservices/internal/store"
 )
 
@@ -78,16 +79,18 @@ func setup(ctx context.Context) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	diffS, err := env("POW_DIFFICULTY")
+	diffParam, err := env("POW_DIFFICULTY_PARAM")
 	if err != nil {
 		return nil, err
 	}
-	difficulty, err := strconv.Atoi(diffS)
-	if err != nil {
-		return nil, fmt.Errorf("POW_DIFFICULTY: %w", err)
-	}
 
 	params := ssm.NewFromConfig(cfg)
+	difficulty, err := pow.NewReloadingDifficulty(ctx, func(ctx context.Context) (string, error) {
+		return loadParam(ctx, params, diffParam)
+	}, nil)
+	if err != nil {
+		return nil, err
+	}
 	keyPEM, err := loadParam(ctx, params, keyParam)
 	if err != nil {
 		return nil, err
