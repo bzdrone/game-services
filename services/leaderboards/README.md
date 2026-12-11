@@ -67,7 +67,7 @@ Project Hosting already runs an account-wide budget cutoff: an AWS Budgets notif
 Proposal: add a second, separate subscriber to the same budget topic that turns the API off, leaving the tested video cutoff unchanged. It would:
 
 - throttle the HTTP API stage and every route to zero, so requests are rejected before Lambda runs
-- set reserved concurrency to 0 on the API functions (setting 0 should not take from the account's concurrency pool; not yet checked on a low-quota account)
+- set reserved concurrency to 0 on the API functions (setting 0 takes nothing from the account's concurrency pool, and works even on a low-quota account, as tested on the login service's development deployment)
 - disable the leaderboard's CloudFront distribution, if it has its own
 - stop the replay queue from feeding the replay system, or let that system honor the same signal
 

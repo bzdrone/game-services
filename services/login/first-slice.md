@@ -2,7 +2,7 @@
 
 The first working service: players get a guest identity and tokens, and can read, rename and delete their own player record. Nothing else depends on it yet, so it can be built, tested and deployed on its own.
 
-Status: built, and deployed by Project Hosting to a development environment on 2026-12-10. Done-when items 1, 2, 3 and 5 are met; item 4 (no idle charges) still needs a check of the bill after an idle period. The deployed build is from commit `c9e2c79`; `gskeys` and the shared key formats came later and have not been deployed. Test players only; the budget cutoff does not cover the API yet.
+Status: built, and deployed by Project Hosting to a development environment on 2026-12-10. Done-when items 1, 2, 3 and 5 are met; item 4 (no idle charges) still needs a check of the bill after an idle period. Since 2026-12-11 the deployed build is commit `c3c87be`, which includes `gskeys` and the shared key formats. Test players only; the budget cutoff does not cover the API yet.
 
 ## Why this first
 
@@ -165,11 +165,11 @@ Goal: a flood of requests should cost the attacker more than it costs the servic
 
 ### Rules
 
-1. **Reject in order of cost.** Each request passes the cheapest checks first: API Gateway throttling, then API Gateway's JWT authorizer, then size and format checks in the function, then signature or proof-of-work checks, and only then the database.
+1. **Reject in order of cost.** Each request passes the cheapest checks first: API Gateway's JWT authorizer on routes that need an access token, then API Gateway throttling, then size and format checks in the function, then signature or proof-of-work checks, and only then the database. The authorizer acting before throttling was observed on the development deployment.
 2. **No unauthenticated database work without client work.** Any route without an access token either needs a proof of work or carries a token the function can check cryptographically before touching the database.
 3. **Reads that anyone can make are static files** on CloudFront, never function calls.
 4. **Bounded work per request.** Small request bodies (the function rejects anything over 4 KB before parsing), no unbounded queries, and fixed-size responses.
-5. **Bounded total spend.** Throttling caps the request rate, which caps the worst-case daily cost; the budget cutoff ends a long attack.
+5. **Bounded total spend.** Throttling caps the request rate, which caps the worst-case daily cost; the budget cutoff ends a long attack. One gap is open: throttling does not limit requests the authorizer rejects. If API Gateway bills them, a flood of bad tokens is bounded only by its account-wide limit. See the deployment contract's [open questions](../../docs/DEPLOYMENT.md#open-questions).
 
 ### Guest creation: proof of work
 
@@ -210,6 +210,8 @@ worst-case daily cost ≈ throttle rate × 86,400 × cost per request
 ```
 
 At 20 requests per second, about 1.7 million requests a day reach API Gateway. Most are rejected before Lambda or the database. Check current API Gateway and Lambda prices, and test whether throttled and authorizer-rejected requests are billed: AWS's pricing pages do not say clearly.
+
+The throttle rate in the formula is the sum the stage can actually let through. If the stage default applies to each route separately, that is the sum over every route, not the stage default alone. Requests the authorizer rejects are not throttled at all. See the deployment contract's [HTTP API](../../docs/DEPLOYMENT.md#http-api) section.
 
 ### Later options, if attacked
 

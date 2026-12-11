@@ -108,6 +108,11 @@ API Gateway HTTP API, payload format 2.0, one stage.
   | `POST /v1/players` | 1 | 2 |
   | `POST /v1/sessions` | 5 | 10 |
 
+  Two limits of these throttles, found on the development deployment:
+
+  - **The JWT authorizer acts before throttling.** With every throttle at zero, requests to `/v1/me` with a missing or fake token still got `401` from the authorizer, not `429`. So throttles do not limit requests the authorizer rejects; only API Gateway's account-wide limit does, and it is far higher. Whether those requests are billed is an [open question](#open-questions).
+  - **The stage default may apply to each route separately.** AWS's documentation does not say whether it is one limit shared by every route without its own throttle, or one limit for each. If it is per route, the three `/v1/me` routes allow 10 requests a second each, and the worst case is about 38 requests a second, not 10. Giving every route its own throttle, as the [profiles](#operational-settings-proposed) do, removes the doubt.
+
 - No CORS: clients are games, not web pages.
 
 ## Static files
@@ -134,14 +139,20 @@ Some settings are infrastructure: they describe what exists and how it is wired,
 
 What the service needs from the host:
 
-- **Named profiles.** The standard values are kept in code as named profiles and change through review like any other code: at least `normal` and `paused`. A profile sets the stage-wide throttle, every throttled route's own throttle, and the proof-of-work difficulty. An attack profile with lower throttles and a higher difficulty can follow when needed.
+- **Named profiles.** The standard values are named profiles in one reviewed file in the host's deployment configuration, changed through review like any other code. The apply reads it for the starting values, and the operator command reads the same file, so there is one source. There are at least two profiles, `normal` and `paused`. Each profile sets:
+  - the stage-wide throttle;
+  - a throttle for **every** route, not only the unauthenticated ones;
+  - the function's reserved concurrency: none for `normal`, 0 for `paused`;
+  - the proof-of-work difficulty, once it is a [parameter](#proof-of-work-difficulty-at-run-time). `paused` leaves it unchanged.
+
+  An attack profile with lower throttles and a higher difficulty can follow when needed.
 - **Applies set values once.** A new deployment starts on `normal`. After that, a routine apply never changes the live operational values.
-- **One action switches profile.** Applying a profile changes every setting in it. `paused` must set every route's own throttle to zero as well as the stage-wide one, because a route's own limits override the stage's.
+- **One action switches profile.** Applying a profile changes every setting in it, so applying `paused` does what the budget cutoff does, and applying `normal` undoes it. `paused` sets every route's own throttle to zero as well as the stage-wide one, because a route's own limits override the stage's.
 - **The live state is visible.** A status check shows the live values, which profile they match, and any value that matches none. Plans no longer show these values, so this check takes their place.
-- **New routes get the current profile.** Applies leave route throttles alone, so a release that adds a route also applies the current profile. Until then the new route runs on the stage-wide throttle.
+- **New routes go into every profile first.** Applies leave route throttles alone, so a new route would start on the stage-wide throttle. A release that adds a route adds it to every profile before the route is deployed, and the operator command refuses a profile that lacks a live route.
 - **Leaving `paused` is an explicit, approved action**, like any other recovery from the budget cutoff.
 
-How profiles are stored and applied is the host's choice. One way: the deployment writes the profiles to a plain SSM parameter, and a small command reads them and applies one to the stage and the difficulty parameter. The budget cutoff applies `paused` the same way.
+The profile file and the operator command belong to the host. The budget cutoff does not read the profiles: it pauses every route that exists on the API, read live, so a route missing from the profiles is paused too.
 
 ### Proof-of-work difficulty at run time
 
@@ -159,10 +170,14 @@ Proposed, not built. The development deployment is not covered by it, so it is f
 
 The account's budget cutoff turns the API off in two ways (first proposed in [Leaderboards](../services/leaderboards/README.md#budget-cutoff-proposed)):
 
-- It applies the `paused` profile, so API Gateway answers every request with `429` before the JWT authorizer or the function runs.
-- It sets the function's reserved concurrency to 0, so the function stays off even if the throttles change.
+- It sets the stage-wide throttle and every route's throttle to zero, as the `paused` profile does. API Gateway then answers the routes without a login with `429`. On routes behind the JWT authorizer, the authorizer acts first: a missing, forged or expired token still gets `401`, and a valid token is expected to get `429` (not yet observed). None of these requests reaches the function.
+- It sets the function's reserved concurrency to 0, so the function stays off even if the throttles change. With only the function off, API Gateway answers requests that would reach it with `503`.
 
 Neither may be undone by a routine apply; see [Operational settings](#operational-settings-proposed). Turning the API back on is an explicit, approved action.
+
+Observed on the development deployment (2026-12-11), in a manual test that was fully reversed: reserved concurrency 0 can be set and removed even though the account's concurrency limit is low, and it took nothing from the account's pool. Zero throttles gave `429` on the routes without a login within 15 seconds, and `/v1/me` with a missing or fake token got `401`. The function ran no times while it was off or paused.
+
+The cutoff stops the function and the database, not API Gateway. API Gateway counted the `429`s and `401`s as requests. If counted requests are billed, a paused API still costs a small amount for each request during a flood; see [Open questions](#open-questions).
 
 ## Idle cost
 
@@ -172,5 +187,5 @@ With no traffic: table storage and logs only. No KMS customer keys, Secrets Mana
 
 - How the build reaches the deployment: a local file path, a release download, or a pipeline.
 - The issuer domain for real players: custom domain or CloudFront's default. The development deployment uses CloudFront's default.
-- Whether the account's Lambda concurrency quota allows setting reserved concurrency to 0.
-- Whether throttled and authorizer-rejected requests are billed. On the development deployment, rejected requests never invoked the function, and API Gateway counted the `401`s as requests but not the `404`s for unknown routes. The bill has not been checked.
+- **Whether throttled and authorizer-rejected requests are billed.** On the development deployment, rejected requests never invoked the function. API Gateway counted the `401`s and `429`s as requests, but not the `404`s for unknown routes. The bill has not been checked. This matters most for `401`s: because the authorizer acts before throttling, a flood of requests with bad tokens is not limited by the stage or route throttles. If such requests are billed, its cost is bounded only by API Gateway's account-wide limit, and the budget cutoff does not stop it. That would break the first slice's [bounded total spend](../services/login/first-slice.md#rules) rule.
+- Whether the stage default is one limit shared by every route without its own throttle, or one limit for each (see [HTTP API](#http-api)). Measuring it needs a request with a valid token, or giving every route its own throttle makes it moot.
