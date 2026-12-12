@@ -8,8 +8,8 @@ The [first slice](first-slice.md), a public Time to Spare board, is deployed to 
 
 Pocket Lab's Time to Spare already has a settled local leaderboard (see Pocket Lab's `docs/LEADERBOARDS.md`):
 
-- The score is banked time left after Service Park purchases, in deciseconds; higher is better.
-- Only runs that clear Stage 8 count.
+- The score is stages cleared × 100,000, plus banked time left after Service Park purchases in deciseconds; higher is better.
+- Runs that clear Stage 8 count, and since 2026-12-12 so do DNFs, which rank below every finish; see [development rulesets](#requested-development-rulesets).
 - Runs are labelled automatically by day and daily run count (`10 Dec #3`, or `RUN #3` without a valid clock).
 
 Pocket Lab deferred online leaderboards to a separate discussion. This service is that discussion. The time bank and Service Park are not built yet (Time to Spare Slice 2), so the score does not exist in the game yet.
@@ -81,7 +81,21 @@ Limits: billing data lags by hours, so this is not a hard cap. Fast abuse is sto
 
 The budget topic and cutoff infrastructure belong to Project Hosting, so this needs a hosting request and agreement there.
 
+## Requested: development rulesets
+
+Pocket Lab changed Time to Spare's rules on 2026-12-12 and asked for two changes here. The first is built but not yet deployed; the second is open.
+
+The new rules add checkpoint time boosts and a limit of 3 retries per run. A run that uses up its retries ends as a DNF and is reported too. The score is now one integer: stages cleared × 100,000, plus the banked deciseconds (still capped at 36,000). Finishes score 800,000 to 836,000 and DNFs score less. The board therefore ranks every finish above every DNF, with no new field.
+
+Pocket Lab keeps ruleset `1` for these rules. That ruleset is still in development, and its board holds no real players' entries.
+
+1. **Widen ruleset `1`'s bounds to `0`–`836000`.** Built on 2026-12-12. Until it is deployed, the development board rejects finishes as `invalid_score`.
+2. **Keep a ruleset open for development**, so rule changes never mix development scores with released ones. There are two ways to do it:
+   - **A standing WIP ruleset.** Add ruleset `2` now, and always keep the newest ruleset as work in progress. Its bounds may change in place until it is released, and then the next number opens.
+   - **An explicit dev ruleset**, for example `dev`, on every board. Its bounds and rules may change at any time, and its entries may be cleared. Released rulesets stay frozen.
+
 ## Open questions
 
+- Which form should development rulesets take: a standing WIP ruleset, or an explicit dev ruleset? See [development rulesets](#requested-development-rulesets).
 - Should a rename update the player's board entries at once, rather than at their next new best?
 - How Pocket Lab integration is agreed: the [first slice](first-slice.md#for-pocket-lab) proposes the client's side.

@@ -2,7 +2,7 @@
 
 A public online board for Time to Spare: a signed-in player posts the result of a finished run, the service keeps each player's best score, and the top 100 are published as a static file anyone can read.
 
-Status: deployed to development (2026-12-11), release `49c0042`, test players only. Done-when items 1 to 4 are met; item 5 waits for an idle period. The decisions below were made on 2026-12-11, and the board's bounds and ruleset were agreed with Pocket Lab the same day.
+Status: deployed to development (2026-12-11), release `49c0042`, test players only. Done-when items 1 to 4 are met; item 5 waits for an idle period. The decisions below were made on 2026-12-11, and the board's bounds and ruleset were agreed with Pocket Lab the same day. On 2026-12-12 Pocket Lab added DNFs to the score, and ruleset `1`'s bounds were raised to match; that build is not yet deployed.
 
 ## Decisions (2026-12-11)
 
@@ -31,7 +31,7 @@ A board is a game and a ruleset version, so a balance change starts a new board 
 
 | Board | Ruleset | Order | Score | Bounds |
 |---|---|---|---|---|
-| `time-to-spare` | `1` | higher is better | banked time left after Service Park purchases, in deciseconds | `0` to `36000` (an hour) |
+| `time-to-spare` | `1` | higher is better | stages cleared × 100000, plus banked time left after Service Park purchases in deciseconds (at most an hour); a finish clears all 8 stages, so every finish ranks above every DNF | `0` to `836000` |
 
 - Scores are whole numbers, as Pocket Lab's local leaderboard stores them.
 - **Ties:** on an equal score, the earlier best ranks higher. Order is set by the server's receipt time, never the device clock.

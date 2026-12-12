@@ -41,10 +41,13 @@ func (b Board) FilePath() string { return b.ID + "/" + b.Ruleset + ".json" }
 // TopSize is how many entries a top list keeps and publishes.
 const TopSize = 100
 
-// timeToSpareMaxScore bounds Time to Spare's score, in deciseconds of banked
-// time: an hour, agreed with Pocket Lab on 2026-12-11. Changing it is a
-// release agreed with the game (see services/leaderboards/first-slice.md).
-const timeToSpareMaxScore = 36000
+// timeToSpareMaxScore bounds Time to Spare's score: stages cleared times
+// 100000, plus deciseconds of banked time capped at an hour. A finish clears
+// all 8 stages, so the most is 836000; a DNF scores less. Agreed with Pocket
+// Lab on 2026-12-12, in place of the 2026-12-11 bound of 36000, while ruleset
+// 1 is still in development. Changing it is a release agreed with the game
+// (see services/leaderboards/first-slice.md).
+const timeToSpareMaxScore = 836000
 
 // Boards are the boards this service accepts: their one authoritative
 // definition. Adding or closing a board is a release.

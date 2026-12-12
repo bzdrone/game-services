@@ -334,6 +334,7 @@ func TestBadResultsNeverReachStorage(t *testing.T) {
 		{"unknown board", token, `{"board":"nope","ruleset":"1","score":1}`, "unknown_board", 400},
 		{"old ruleset", token, `{"board":"time-to-spare","ruleset":"0","score":1}`, "unknown_board", 400},
 		{"score too high", token, `{"board":"time-to-spare","ruleset":"1","score":99999999}`, "invalid_score", 400},
+		{"score just above the maximum", token, `{"board":"time-to-spare","ruleset":"1","score":836001}`, "invalid_score", 400},
 		{"negative score", token, `{"board":"time-to-spare","ruleset":"1","score":-1}`, "invalid_score", 400},
 		{"fractional score", token, `{"board":"time-to-spare","ruleset":"1","score":4.5}`, "invalid_score", 400},
 		{"exponent score", token, `{"board":"time-to-spare","ruleset":"1","score":4e2}`, "invalid_score", 400},
@@ -362,5 +363,15 @@ func TestUnreadableFinishTimeIsNotRefused(t *testing.T) {
 	status, out := h.doRaw("POST", "/v1/results", token, `{"board":"time-to-spare","ruleset":"1","score":7,"finished_at":"yesterday"}`)
 	if status != 200 || out["improved"] != true {
 		t.Fatalf("got %d %v", status, out)
+	}
+}
+
+// Time to Spare's highest score, a finish with an hour banked, is accepted.
+func TestResultAtMaximum(t *testing.T) {
+	h := newHarness(t)
+	p := h.createPlayer()
+	best := map[string]any{"board": "time-to-spare", "ruleset": "1", "score": 836000}
+	if status, out := h.do("POST", "/v1/results", p["access_token"].(string), best); status != 200 || out["best_score"] != 836000.0 {
+		t.Fatalf("maximum score: %d %v", status, out)
 	}
 }
