@@ -2,7 +2,7 @@
 
 What the Game Services API needs from whoever hosts it. This repository holds the code and this contract; it holds no infrastructure code, account details or deployment configuration.
 
-Status: covers the guest login [first slice](../services/login/first-slice.md). Project Hosting deployed a development environment from this contract on 2026-12-10; see the [first slice](../services/login/first-slice.md) for test results. Since 2026-12-11 that deployment also has the [operational settings](#operational-settings), its own [budget cutoff](#budget-cutoff) and an issuer on the host's own domain. Values marked *suggested* are starting points for the host to decide.
+Status: covers the guest login [first slice](../services/login/first-slice.md) and the [leaderboard slice](#leaderboard-slice). Project Hosting deployed a development environment from this contract on 2026-12-10; see the [first slice](../services/login/first-slice.md) for test results. Since 2026-12-11 that deployment also has the [operational settings](#operational-settings), its own [budget cutoff](#budget-cutoff), an issuer on the host's own domain, and the leaderboard slice. Values marked *suggested* are starting points for the host to decide.
 
 ## Who owns what
 
@@ -23,7 +23,9 @@ Game Services does not apply infrastructure changes. A service release that need
   ```
 
 - Zipped with `bootstrap` at the root of the zip and its executable flag set. A zip made on Windows loses the flag; `build-lambda-zip` from `aws-lambda-go` sets it.
-- Built from a named commit, so every deployment can be traced to its source. How the zip reaches the deployment (a file path, a release download, or a pipeline) is still open.
+- Built from a named commit, so every deployment can be traced to its source.
+
+**How a build is deployed:** Project Hosting deploys every build. Each one is built from a clean tree at a named commit; the host checks the zip's hash, plans the change, and applies it after review. A release that also changes the contract goes out in the same reviewed apply as its infrastructure. Nothing waits for a faster path: a release mechanism of the host's own, such as a role scoped to the function or a pipeline before production, is deferred by the host and is not needed to ship.
 
 ## Lambda function
 
@@ -206,9 +208,9 @@ The cutoff stops the function and the database, not API Gateway. API Gateway cou
 
 With no traffic: table storage, logs, and the budget cutoff's two alarms. No KMS customer keys, Secrets Manager secrets, NAT gateways, load balancers, provisioned concurrency or always-on instances.
 
-## Proposed: leaderboard slice
+## Leaderboard slice
 
-Status: built on 2026-12-11, not deployed. Nothing here is needed until the release that adds the [leaderboard first slice](../services/leaderboards/first-slice.md); the deployment needs no change before then. Builds from that release on refuse to start without these variables.
+Status: deployed to development on 2026-12-11 with release `49c0042`, which adds the [leaderboard first slice](../services/leaderboards/first-slice.md). Every requirement below is met there. Builds from that release on refuse to start without these variables; the build before it ignores them, so it remains a rollback.
 
 **Environment variables,** all required by that release; it refuses to start without them, as with the others:
 
@@ -243,11 +245,12 @@ So, as with `POW_DIFFICULTY_PARAM`, deploying across that release changes the va
 - Served over HTTPS at `BOARD_URL`, as `application/json`, from S3 behind CloudFront, so reading a board never invokes the function.
 - The function writes each file with `Cache-Control: max-age=60`. CloudFront should honour it, or cache board files for at most a minute.
 - Which distribution serves them is the host's choice. A path on the distribution that serves the `.well-known` files is enough, provided the function's write permission stops at `BOARD_PREFIX`, so it can never change the issuer's files. A distribution of its own could also be turned off by the budget cutoff on its own.
+- **As deployed:** the host serves board files from a distribution of its own, on a hostname for files the services publish, separate from the issuer's. The budget cutoff does not turn it off yet, as it does not turn off the issuer's; the host monitors both.
 
 **Idle cost:** the second table's storage and a few kilobytes of board files. No new always-on resources.
 
 ## Open questions
 
-- How the build reaches the deployment: a local file path, a release download, or a pipeline.
+- **Later:** a faster release path than a reviewed apply of the whole deployment, such as a scoped release role or a pipeline. The host has deferred it while the contract keeps changing; it blocks no release.
 - **Whether throttled and authorizer-rejected requests are billed.** On the development deployment, rejected requests never invoked the function. API Gateway counted the `401`s and `429`s as requests, but not the `404`s for unknown routes. The bill check has started: a first, partial-day sample suggests the `401`s were not billed, and the `429`s are not yet on the bill. This matters most for `401`s: because the authorizer acts before throttling, a flood of requests with bad tokens is not limited by the stage or route throttles. If such requests are billed, its cost is bounded only by API Gateway's account-wide limit, and the budget cutoff does not stop it. That would break the first slice's [bounded total spend](../services/login/first-slice.md#rules) rule.
 - Whether the stage default is one limit shared by every route without its own throttle, or one limit for each (see [HTTP API](#http-api)). Measuring it needs a request with a valid token, or giving every route its own throttle makes it moot. The host accepted it unsettled for development.

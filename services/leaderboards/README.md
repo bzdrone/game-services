@@ -2,7 +2,7 @@
 
 Records and displays game scores or rankings.
 
-The [first slice](first-slice.md), a public Time to Spare board, is built and tested locally (2026-12-11), not deployed. The rest below is a proposed design from early brainstorming, not built behavior.
+The [first slice](first-slice.md), a public Time to Spare board, is deployed to development (2026-12-11), test players only. The rest below is a proposed design from early brainstorming, not built behavior.
 
 ## First client: Time to Spare
 

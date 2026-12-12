@@ -75,7 +75,7 @@ Payments stay on the platforms, which handle cards and refunds. Income is still 
 ## Status
 
 - **Login, guest identity:** the first slice is built and its tests pass. Project Hosting deployed it to a development environment on AWS (2026-12-10), and the command-line client completed the full flow against it. Since 2026-12-11 the deployment has its own budget cutoff and an issuer on the host's own domain. Test players only; real players are a separate decision. See [services/login/first-slice.md](services/login/first-slice.md).
-- **Leaderboards:** the first slice, a public Time to Spare board, is built and tested locally (2026-12-11), not deployed; its deployment needs are in the contract. See [services/leaderboards/first-slice.md](services/leaderboards/first-slice.md).
+- **Leaderboards:** the first slice, a public Time to Spare board, is deployed to the development environment (2026-12-11) and passed end to end there. Test players only. The board's maximum score is provisional until Pocket Lab agrees it. See [services/leaderboards/first-slice.md](services/leaderboards/first-slice.md).
 - **Everything else:** rough design only.
 
 There is no production deployment and no remote repository.

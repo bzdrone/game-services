@@ -2,7 +2,7 @@
 
 A public online board for Time to Spare: a signed-in player posts the result of a finished run, the service keeps each player's best score, and the top 100 are published as a static file anyone can read.
 
-Status: built and tested locally (2026-12-11); not deployed. Done-when item 1 is met; the rest needs Project Hosting's deployment. The decisions below were made on 2026-12-11. The game's score does not exist yet (Time to Spare's time bank and Service Park are being built in Pocket Lab), so the board's maximum score is provisional until Pocket Lab agrees it.
+Status: deployed to development (2026-12-11), release `49c0042`, test players only. Done-when items 1 to 4 are met; item 5 waits for an idle period. The decisions below were made on 2026-12-11. The game's score does not exist yet (Time to Spare's time bank and Service Park are being built in Pocket Lab), so the board's maximum score is provisional until Pocket Lab agrees it.
 
 ## Decisions (2026-12-11)
 
@@ -19,7 +19,7 @@ Status: built and tested locally (2026-12-11); not deployed. Done-when item 1 is
 - Remove a player's entries when the player is deleted (`DELETE /v1/me`), and republish the boards they were on.
 - Reject implausible scores with per-board bounds before any database work.
 - Local server support, tests, and a `gsclient` command that posts a result.
-- Additions to the [deployment contract](../../docs/DEPLOYMENT.md#proposed-leaderboard-slice), so Project Hosting can deploy it.
+- Additions to the [deployment contract](../../docs/DEPLOYMENT.md#leaderboard-slice), so Project Hosting can deploy it.
 
 ## Out of scope
 
@@ -147,6 +147,12 @@ The function gained the AWS SDK for Go v2 S3 client (`github.com/aws/aws-sdk-go-
 
 Results, 2026-12-11: unit and handler tests pass, including the race detector on the leaderboard and handler packages. Against the local server, `gsclient` created two players, posted results (a new best, a worse result, an unknown ruleset refused), read the published file, and deleted a player, whose entry left the file.
 
+Results against the development deployment, 2026-12-11, after Project Hosting applied the contract additions:
+- **Rejections:** `POST /v1/results` with no token and with a forged token got `401` from the authorizer, without invoking the function. An unknown ruleset got `400 unknown_board`.
+- **Results:** two new test players posted results. A worse result left the best unchanged (`improved: false`), and the higher score took rank 1.
+- **Board file:** read through CloudFront as `application/json` with `Cache-Control: public, max-age=60`, in the right order, with `finished_on` dates.
+- **Deletion:** each deleted player's entry left the file once the cache expired. Afterwards the table held only the board's empty top list, and the file listed no entries. Both test players' credentials were removed.
+
 ## Testing
 
 - **Unit tests** for bounds, ordering and ties, the top list (insertion, a player moving up, the 101st entry falling off), publishing, and deletion, with the in-memory store and a fake publisher.
@@ -156,8 +162,10 @@ Results, 2026-12-11: unit and handler tests pass, including the race detector on
 
 ## Done when
 
+Items 1 to 4 met on 2026-12-11; item 5 is open.
+
 1. Unit tests pass, and `gsclient` completes create → result → read board → delete against the local server.
-2. Project Hosting has reviewed and applied the [contract additions](../../docs/DEPLOYMENT.md#proposed-leaderboard-slice) to the development environment.
+2. Project Hosting has reviewed and applied the [contract additions](../../docs/DEPLOYMENT.md#leaderboard-slice) to the development environment.
 3. The same flow passes against the development deployment, with the board file served by CloudFront.
 4. A request with a missing or forged token, and one with an unknown board, are rejected; the first without invoking the function.
 5. After an idle period, the bill shows nothing new beyond storage and logs.
