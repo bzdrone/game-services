@@ -42,8 +42,8 @@ func (b Board) FilePath() string { return b.ID + "/" + b.Ruleset + ".json" }
 const TopSize = 100
 
 // timeToSpareMaxScore bounds Time to Spare's score, in deciseconds of banked
-// time. Provisional: Pocket Lab agrees the real bound once the score exists
-// in the game (see services/leaderboards/first-slice.md).
+// time: an hour, agreed with Pocket Lab on 2026-12-11. Changing it is a
+// release agreed with the game (see services/leaderboards/first-slice.md).
 const timeToSpareMaxScore = 36000
 
 // Boards are the boards this service accepts: their one authoritative

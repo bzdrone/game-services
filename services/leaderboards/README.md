@@ -83,6 +83,5 @@ The budget topic and cutoff infrastructure belong to Project Hosting, so this ne
 
 ## Open questions
 
-- Time to Spare's maximum score (provisionally an hour, `36000` deciseconds) and whether ruleset `1` is right, once the score exists in the game.
 - Should a rename update the player's board entries at once, rather than at their next new best?
 - How Pocket Lab integration is agreed: the [first slice](first-slice.md#for-pocket-lab) proposes the client's side.
