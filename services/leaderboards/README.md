@@ -22,6 +22,7 @@ Pocket Lab deferred online leaderboards to a separate discussion. This service i
 - **Replay verification** runs in a separate system that can run headless games. The leaderboard only stores replays and records verdicts.
 - **Public boards** (2026-12-11). Anyone can read them; friends boards would need a friend list.
 - **Accepted scores appear at once, unmarked** (2026-12-11). Verification, once it exists, may remove scores; the board shows no pending state.
+- **Guests can post** (2026-12-12). Linking an outside account is optional. The operator can switch a board to linked players only if guests abuse it; entries already on the board stay until removed. See [account linking](../login/README.md#decided-guests-can-post-and-linking-stays-optional-2026-12-12).
 - **Storage:** DynamoDB on-demand, in the leaderboard's own table (2026-12-11).
 - **First submission format:** score, ruleset and finish time; the player comes from the access token (2026-12-11). Splits, spending and the input log come later. See the [first slice](first-slice.md).
 
