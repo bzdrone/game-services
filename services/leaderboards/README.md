@@ -2,7 +2,7 @@
 
 Records and displays game scores or rankings.
 
-No implementation or API exists yet. Everything below is a proposed design from early brainstorming, not built behavior.
+No implementation exists yet. The [first slice](first-slice.md), a public Time to Spare board, is proposed with its API and deployment needs (2026-12-11). The rest below is a proposed design from early brainstorming, not built behavior.
 
 ## First client: Time to Spare
 
@@ -20,16 +20,20 @@ Pocket Lab deferred online leaderboards to a separate discussion. This service i
 - **Hosting:** AWS, with infrastructure in Terraform owned by Project Hosting. The leaderboard's needs will be added to the [deployment contract](../../docs/DEPLOYMENT.md).
 - **Language:** Go. Chosen for low Lambda cost, fast cold starts, static typing, and its wide use for cloud services.
 - **Replay verification** runs in a separate system that can run headless games. The leaderboard only stores replays and records verdicts.
+- **Public boards** (2026-12-11). Anyone can read them; friends boards would need a friend list.
+- **Accepted scores appear at once, unmarked** (2026-12-11). Verification, once it exists, may remove scores; the board shows no pending state.
+- **Storage:** DynamoDB on-demand, in the leaderboard's own table (2026-12-11).
+- **First submission format:** score, ruleset and finish time; the player comes from the access token (2026-12-11). Splits, spending and the input log come later. See the [first slice](first-slice.md).
 
 ## Proposed architecture
 
 Leaderboards share the API, Go function and budget cutoff described in the [shared design](../../README.md#proposed-shared-design).
 
 ```
-Game ──POST run──► API Gateway HTTP API ──► Lambda (Go) ──► DynamoDB (on-demand)
+Game ──POST result──► API Gateway HTTP API ──► Lambda (Go) ──► DynamoDB (on-demand)
                                                ├─► S3: replay input log
                                                ├─► S3: top-N JSON ──► CloudFront ──► readers
-                                               └─► SQS: "verify this run" ──► replay system
+                                               └─► SQS: "verify this result" ──► replay system
 Replay system ──verdict──► private route ──► Lambda (Go)
 ```
 
@@ -39,13 +43,13 @@ Replay system ──verdict──► private route ──► Lambda (Go)
 - **Storage:** DynamoDB on-demand, with one partition per board and score as the sort key. Open question: PostgreSQL is more common in job postings; Aurora Serverless can pause when idle but resumes slowly.
 - **Boards** are keyed by game and ruleset version, so balance changes do not mix incomparable scores.
 - **Identity:** submissions carry an access token from the [login service](../login/README.md). Entries are keyed by player ID and shown with the player's display name. A guest identity is enough and needs no player input.
-- **Offline play:** the game queues finished runs and uploads them later. The server's receipt time sets order; the device date is used only for the label.
+- **Offline play:** the game queues finished runs' results and uploads them later. The server's receipt time sets order; the device date is used only for the label.
 
 ## Score integrity
 
 - Each submission carries the score, per-stage splits, Service Park spending, build/ruleset ID and the recorded input log.
 - The server rejects implausible scores (for example, against par times) before storing them.
-- Entries are `pending`, `verified` or `rejected`. Whether pending scores appear on the board is undecided.
+- Entries are `pending`, `verified` or `rejected`. Pending scores appear on the board, unmarked (decided 2026-12-11).
 - The replay system reports its verdict through an authenticated internal route that players cannot call.
 - For replays to work, the game must record a build/ruleset ID and simulate deterministically: fixed timestep, recorded seeds, no wall-clock dependence. This needs agreement with Pocket Lab.
 
@@ -79,7 +83,6 @@ The budget topic and cutoff infrastructure belong to Project Hosting, so this ne
 
 ## Open questions
 
-- Is the board public or shared among friends?
-- Do pending (unverified) scores appear on the board?
-- DynamoDB or PostgreSQL?
-- What are the API contract and submission format, and how is Pocket Lab integration agreed?
+- Time to Spare's score bounds and first ruleset version, once the score exists in the game.
+- Should a rename update the player's board entries at once, rather than at their next new best?
+- How Pocket Lab integration is agreed: the [first slice](first-slice.md#for-pocket-lab) proposes the client's side.

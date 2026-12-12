@@ -206,6 +206,46 @@ The cutoff stops the function and the database, not API Gateway. API Gateway cou
 
 With no traffic: table storage, logs, and the budget cutoff's two alarms. No KMS customer keys, Secrets Manager secrets, NAT gateways, load balancers, provisioned concurrency or always-on instances.
 
+## Proposed: leaderboard slice
+
+Status: proposed on 2026-12-11, not built. Nothing here is needed until the release that adds the [leaderboard first slice](../services/leaderboards/first-slice.md); the deployment needs no change before then. Listed now so Project Hosting can review it early.
+
+**Environment variables,** all required by that release; it refuses to start without them, as with the others:
+
+| Variable | Meaning |
+|---|---|
+| `LEADERBOARD_TABLE_NAME` | The leaderboard's own DynamoDB table |
+| `BOARD_BUCKET` | The S3 bucket the published board files go in |
+| `BOARD_PREFIX` | The key prefix in that bucket, such as `leaderboards/`. The function writes nothing outside it |
+| `BOARD_URL` | The public HTTPS URL that serves that prefix, returned to clients as `board_url` |
+
+So, as with `POW_DIFFICULTY_PARAM`, deploying across that release changes the variables, the new resources and the permissions in the same change.
+
+**A second DynamoDB table,** the same shape as the first: on-demand, `pk` and `sk` strings, no indexes, TTL or streams. Backups and deletion protection are the host's choice. Losing it loses scores, not identities.
+
+**Permissions,** added to the function's role:
+
+- **DynamoDB, on the leaderboard table only:** `GetItem`, `PutItem`, `UpdateItem`, `DeleteItem`, `Query`, `ConditionCheckItem`. A new best is a `TransactWriteItems`, authorized by those actions on each item.
+- **S3:** `s3:PutObject` on `BOARD_BUCKET` under `BOARD_PREFIX` only. No reads, lists or deletes: a board that loses entries is rewritten, not deleted.
+- The existing table's permissions are unchanged. Posting a result reads the player's login record, which they already allow. `DELETE /v1/me` now also uses the leaderboard table and S3.
+
+**HTTP API:** one new route.
+
+| Route | JWT authorizer | Throttle (*suggested* for development) |
+|---|---|---|
+| `POST /v1/results` | yes | 1 per second, burst 2 |
+
+- It goes into every operational profile before it is deployed, as [operational settings](#operational-settings) require: its own throttle in `normal`, zero in `paused`.
+- The budget cutoff needs no change: it pauses every live route.
+
+**Board files:**
+
+- Served over HTTPS at `BOARD_URL`, as `application/json`, from S3 behind CloudFront, so reading a board never invokes the function.
+- The function writes each file with `Cache-Control: max-age=60`. CloudFront should honour it, or cache board files for at most a minute.
+- Which distribution serves them is the host's choice. A path on the distribution that serves the `.well-known` files is enough, provided the function's write permission stops at `BOARD_PREFIX`, so it can never change the issuer's files. A distribution of its own could also be turned off by the budget cutoff on its own.
+
+**Idle cost:** the second table's storage and a few kilobytes of board files. No new always-on resources.
+
 ## Open questions
 
 - How the build reaches the deployment: a local file path, a release download, or a pipeline.
