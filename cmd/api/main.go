@@ -11,6 +11,10 @@
 //	SIGNING_KEY_PARAM     SSM SecureString holding the RSA private key (PKCS#8 PEM)
 //	MAC_KEY_PARAM         SSM SecureString holding the HMAC key (base64, 32+ bytes)
 //	POW_DIFFICULTY_PARAM  SSM String holding the proof-of-work difficulty in leading zero bits (0–32)
+//	LEADERBOARD_TABLE_NAME  DynamoDB table for leaderboards
+//	BOARD_BUCKET          S3 bucket for published board files
+//	BOARD_PREFIX          key prefix in that bucket; nothing is written outside it
+//	BOARD_URL             public HTTPS URL serving that prefix
 package main
 
 import (
@@ -29,9 +33,11 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 
 	"gameservices/internal/app"
+	"gameservices/internal/boardfiles"
 	"gameservices/internal/keys"
 	"gameservices/internal/pow"
 	"gameservices/internal/store"
@@ -83,6 +89,22 @@ func setup(ctx context.Context) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	boardTable, err := env("LEADERBOARD_TABLE_NAME")
+	if err != nil {
+		return nil, err
+	}
+	boardBucket, err := env("BOARD_BUCKET")
+	if err != nil {
+		return nil, err
+	}
+	boardPrefix, err := env("BOARD_PREFIX")
+	if err != nil {
+		return nil, err
+	}
+	boardURL, err := env("BOARD_URL")
+	if err != nil {
+		return nil, err
+	}
 
 	params := ssm.NewFromConfig(cfg)
 	difficulty, err := pow.NewReloadingDifficulty(ctx, func(ctx context.Context) (string, error) {
@@ -108,13 +130,17 @@ func setup(ctx context.Context) (http.Handler, error) {
 		return nil, err
 	}
 
+	db := dynamodb.NewFromConfig(cfg)
 	built, err := app.Build(app.Settings{
 		Issuer:        issuer,
 		SigningKey:    signingKey,
 		SigningKeyID:  keyID,
 		MACKey:        macKey,
 		PowDifficulty: difficulty,
-		Store:         store.NewDynamoDB(dynamodb.NewFromConfig(cfg), table),
+		Store:         store.NewDynamoDB(db, table),
+		Leaderboard:   store.NewDynamoLeaderboard(db, boardTable),
+		BoardFiles:    boardfiles.NewS3(s3.NewFromConfig(cfg), boardBucket, boardPrefix),
+		BoardURL:      strings.TrimSuffix(boardURL, "/"),
 	})
 	if err != nil {
 		return nil, err

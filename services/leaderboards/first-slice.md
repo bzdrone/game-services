@@ -2,7 +2,7 @@
 
 A public online board for Time to Spare: a signed-in player posts the result of a finished run, the service keeps each player's best score, and the top 100 are published as a static file anyone can read.
 
-Status: proposed, not built. The decisions below were made on 2026-12-11. The game's score does not exist yet (Time to Spare's time bank and Service Park are unbuilt), so the score bounds wait for Pocket Lab, and the service can be built and tested before the game posts to it.
+Status: built and tested locally (2026-12-11); not deployed. Done-when item 1 is met; the rest needs Project Hosting's deployment. The decisions below were made on 2026-12-11. The game's score does not exist yet (Time to Spare's time bank and Service Park are being built in Pocket Lab), so the board's maximum score is provisional until Pocket Lab agrees it.
 
 ## Decisions (2026-12-11)
 
@@ -31,7 +31,7 @@ A board is a game and a ruleset version, so a balance change starts a new board 
 
 | Board | Ruleset | Order | Score | Bounds |
 |---|---|---|---|---|
-| `time-to-spare` | `1` | higher is better | banked time left after Service Park purchases, in deciseconds | `0` to a maximum agreed with Pocket Lab once the score exists |
+| `time-to-spare` | `1` | higher is better | banked time left after Service Park purchases, in deciseconds | `0` to `36000` (an hour), provisional until Pocket Lab agrees the maximum |
 
 - Scores are whole numbers, as Pocket Lab's local leaderboard stores them.
 - **Ties:** on an equal score, the earlier best ranks higher. Order is set by the server's receipt time, never the device clock.
@@ -54,7 +54,7 @@ POST /v1/results {"board": "time-to-spare", "ruleset": "1", "score": 426,
        "board_url": "https://<board files>/time-to-spare/1.json"}
 ```
 
-- **`finished_at`** is the device's time, in RFC 3339, used only for the date shown beside the entry. It is optional: a handheld without a set clock leaves it out. A time before 2020 or more than a day ahead of the server is stored as unknown, not refused, so a wrong clock never loses a result.
+- **`finished_at`** is the device's time, in RFC 3339 with its UTC offset, used only for the date shown beside the entry. The date is published in that offset, so it is the day the player saw. It is optional: a handheld without a set clock leaves it out. A time before 2020 or more than a day ahead of the server is stored as unknown, not refused, so a wrong clock never loses a result.
 - **`rank`** is the player's place in the published top 100 after this result, or `null` outside it.
 - A result that does not beat the player's best returns `"improved": false` with the existing best and rank. Posting the same result twice is harmless, so a client can retry after a lost response.
 - **One player's own result.** `/v1/results` always carries the result of the signed-in player, reported by that player's game. A result a game server reports for several players, such as a multiplayer match, is a different thing and would get its own route, such as `/v1/matches/{id}/result`, rather than sharing this one.
@@ -63,9 +63,10 @@ Errors, besides the authorizer's `401`:
 
 | Status | Code | When |
 |---|---|---|
-| `400` | `bad_request` | Body over 4 KB, not JSON, or an unknown or missing field |
+| `413` | `body_too_large` | Body over 4 KB, refused before parsing |
+| `400` | `invalid_json` | Not JSON, or an unknown or missing field |
 | `400` | `unknown_board` | No such board and ruleset; a client on an old ruleset learns its board has closed |
-| `400` | `invalid_score` | Not a whole number, or outside the board's bounds |
+| `400` | `invalid_score` | Not a bare whole number (a string, fraction, exponent or `null`), or outside the board's bounds |
 | `404` | `player_not_found` | The player was deleted after the access token was issued |
 
 ## Published board
@@ -134,13 +135,17 @@ Check current API Gateway, Lambda, DynamoDB and S3 prices when setting the throt
 ## Code layout
 
 ```
-internal/leaderboards/  boards, submission rules, top-list maintenance, publishing
-internal/store/         adds the leaderboard items to the storage interface, DynamoDB and in-memory
-internal/httpapi/       adds POST /v1/results; DELETE /v1/me also removes leaderboard entries
-cmd/gsclient/           adds `result`: post a result as the saved player
+internal/leaderboards/  boards, posting results, top-list maintenance, the published file's format
+internal/boardfiles/    writes board files: S3, a local folder, or memory for tests
+internal/store/         a separate Leaderboard storage interface, DynamoDB and in-memory
+internal/httpapi/       adds POST /v1/results; DELETE /v1/me removes leaderboard entries first
+cmd/local/              writes board files to -boards-dir (default out/boards) and serves them at /boards/
+cmd/gsclient/           adds `result BOARD RULESET SCORE` and `board FILE_URL`
 ```
 
-The function gains an S3 client from the AWS SDK for Go v2, a new dependency that needs approval. The local server writes board files to a local folder instead of S3.
+The function gained the AWS SDK for Go v2 S3 client (`github.com/aws/aws-sdk-go-v2/service/s3`), approved on 2026-12-11. The DynamoDB leaderboard store has no automated tests, like the login store: DynamoDB Local is not set up.
+
+Results, 2026-12-11: unit and handler tests pass, including the race detector on the leaderboard and handler packages. Against the local server, `gsclient` created two players, posted results (a new best, a worse result, an unknown ruleset refused), read the published file, and deleted a player, whose entry left the file.
 
 ## Testing
 

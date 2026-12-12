@@ -1,4 +1,4 @@
-// Package httpapi exposes the login service over HTTP. Handlers are ordinary
+// Package httpapi exposes the services over HTTP. Handlers are ordinary
 // net/http handlers, so the same code serves Lambda and the local server.
 package httpapi
 
@@ -8,9 +8,11 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
+	"gameservices/internal/leaderboards"
 	"gameservices/internal/login"
 	"gameservices/internal/pow"
 	"gameservices/internal/tokens"
@@ -22,12 +24,13 @@ const MaxBodyBytes = 4096
 
 type api struct {
 	svc      *login.Service
+	boards   *leaderboards.Service
 	verifier *tokens.Verifier
 }
 
 // New returns the API handler.
-func New(svc *login.Service, verifier *tokens.Verifier) http.Handler {
-	a := &api{svc: svc, verifier: verifier}
+func New(svc *login.Service, boards *leaderboards.Service, verifier *tokens.Verifier) http.Handler {
+	a := &api{svc: svc, boards: boards, verifier: verifier}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/challenges", a.getChallenge)
 	mux.HandleFunc("POST /v1/players", a.createPlayer)
@@ -35,6 +38,7 @@ func New(svc *login.Service, verifier *tokens.Verifier) http.Handler {
 	mux.HandleFunc("GET /v1/me", a.requirePlayer(a.getMe))
 	mux.HandleFunc("PUT /v1/me/display-name", a.requirePlayer(a.putDisplayName))
 	mux.HandleFunc("DELETE /v1/me", a.requirePlayer(a.deleteMe))
+	mux.HandleFunc("POST /v1/results", a.requirePlayer(a.postResult))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such route")
 	})
@@ -184,12 +188,71 @@ func (a *api) putDisplayName(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// deleteMe removes the player's leaderboard entries first, so a failure
+// part-way leaves the player able to retry the delete.
 func (a *api) deleteMe(w http.ResponseWriter, r *http.Request) {
-	if err := a.svc.DeletePlayer(r.Context(), playerIDFrom(r)); err != nil {
+	id := playerIDFrom(r)
+	if err := a.boards.RemovePlayer(r.Context(), id); err != nil {
+		writeInternal(w, err)
+		return
+	}
+	if err := a.svc.DeletePlayer(r.Context(), id); err != nil {
 		writeInternal(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// postResult posts the signed-in player's own result for a finished run.
+func (a *api) postResult(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Board      string          `json:"board"`
+		Ruleset    string          `json:"ruleset"`
+		Score      json.RawMessage `json:"score"`
+		FinishedAt *string         `json:"finished_at"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if req.Board == "" || req.Ruleset == "" || len(req.Score) == 0 {
+		writeError(w, http.StatusBadRequest, "invalid_json", "board, ruleset and score are required")
+		return
+	}
+	// Only a bare whole number: not a string, a fraction or an exponent.
+	score, err := strconv.ParseInt(string(req.Score), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_score", "the score must be a whole number")
+		return
+	}
+	result := leaderboards.Result{Board: req.Board, Ruleset: req.Ruleset, Score: score}
+	if req.FinishedAt != nil {
+		// An unreadable device time is treated as unknown, never refused.
+		if t, err := time.Parse(time.RFC3339, *req.FinishedAt); err == nil {
+			result.FinishedAt = t
+		}
+	}
+	out, err := a.boards.PostResult(r.Context(), playerIDFrom(r), result)
+	switch {
+	case errors.Is(err, leaderboards.ErrUnknownBoard):
+		writeError(w, http.StatusBadRequest, "unknown_board", "no open board has that ID and ruleset")
+	case errors.Is(err, leaderboards.ErrInvalidScore):
+		writeError(w, http.StatusBadRequest, "invalid_score", "the score is outside the board's bounds")
+	case errors.Is(err, leaderboards.ErrPlayerNotFound):
+		writeError(w, http.StatusNotFound, "player_not_found", "the player does not exist")
+	case err != nil:
+		writeInternal(w, err)
+	default:
+		var rank any
+		if out.Rank > 0 {
+			rank = out.Rank
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"improved":   out.Improved,
+			"best_score": out.BestScore,
+			"rank":       rank,
+			"board_url":  out.BoardURL,
+		})
+	}
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {

@@ -208,7 +208,7 @@ With no traffic: table storage, logs, and the budget cutoff's two alarms. No KMS
 
 ## Proposed: leaderboard slice
 
-Status: proposed on 2026-12-11, not built. Nothing here is needed until the release that adds the [leaderboard first slice](../services/leaderboards/first-slice.md); the deployment needs no change before then. Listed now so Project Hosting can review it early.
+Status: built on 2026-12-11, not deployed. Nothing here is needed until the release that adds the [leaderboard first slice](../services/leaderboards/first-slice.md); the deployment needs no change before then. Builds from that release on refuse to start without these variables.
 
 **Environment variables,** all required by that release; it refuses to start without them, as with the others:
 
@@ -225,7 +225,7 @@ So, as with `POW_DIFFICULTY_PARAM`, deploying across that release changes the va
 
 **Permissions,** added to the function's role:
 
-- **DynamoDB, on the leaderboard table only:** `GetItem`, `PutItem`, `UpdateItem`, `DeleteItem`, `Query`, `ConditionCheckItem`. A new best is a `TransactWriteItems`, authorized by those actions on each item.
+- **DynamoDB, on the leaderboard table only:** `GetItem`, `PutItem`, `DeleteItem`, `Query`. A new best and a removal are each a `TransactWriteItems`, authorized by `PutItem` or `DeleteItem` on each item.
 - **S3:** `s3:PutObject` on `BOARD_BUCKET` under `BOARD_PREFIX` only. No reads, lists or deletes: a board that loses entries is rewritten, not deleted.
 - The existing table's permissions are unchanged. Posting a result reads the player's login record, which they already allow. `DELETE /v1/me` now also uses the leaderboard table and S3.
 

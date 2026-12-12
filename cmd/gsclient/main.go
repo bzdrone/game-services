@@ -1,6 +1,10 @@
-// Command gsclient exercises the login service from the command line.
+// Command gsclient exercises the services from the command line.
 //
 //	gsclient [-url URL] [-state FILE] create | me | refresh | rename NAME | delete
+//	gsclient [-url URL] [-state FILE] result BOARD RULESET SCORE | board FILE_URL
+//
+// result posts the saved player's own result, finished now; board prints a
+// published board file.
 //
 // The state file holds the refresh token, which is a bearer credential: anyone
 // with the file can act as the player.
@@ -16,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"gameservices/internal/pow"
@@ -39,6 +44,7 @@ func main() {
 	statePath := flag.String("state", filepath.Join("out", "gsclient-state.json"), "credentials file")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: gsclient [-url URL] [-state FILE] create | me | refresh | rename NAME | delete")
+		fmt.Fprintln(os.Stderr, "       gsclient [-url URL] [-state FILE] result BOARD RULESET SCORE | board FILE_URL")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -65,6 +71,18 @@ func main() {
 		err = c.rename(args[1])
 	case "delete":
 		err = c.delete()
+	case "result":
+		if len(args) != 4 {
+			flag.Usage()
+			os.Exit(2)
+		}
+		err = c.result(args[1], args[2], args[3])
+	case "board":
+		if len(args) != 2 {
+			flag.Usage()
+			os.Exit(2)
+		}
+		err = c.board(args[1])
 	default:
 		flag.Usage()
 		os.Exit(2)
@@ -140,6 +158,40 @@ func (c *client) delete() error {
 		return err
 	}
 	fmt.Println("player deleted; credentials file removed")
+	return nil
+}
+
+func (c *client) result(board, ruleset, score string) error {
+	n, err := strconv.ParseInt(score, 10, 64)
+	if err != nil {
+		return fmt.Errorf("score %q is not a whole number", score)
+	}
+	body := map[string]any{
+		"board": board, "ruleset": ruleset, "score": n,
+		"finished_at": time.Now().UTC().Format(time.RFC3339),
+	}
+	var out map[string]any
+	if err := c.authed(http.MethodPost, "/v1/results", body, &out); err != nil {
+		return err
+	}
+	return printJSON(out)
+}
+
+// board prints a published board file. It needs no credentials.
+func (c *client) board(fileURL string) error {
+	resp, err := c.http.Get(fileURL)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("GET %s: HTTP %d", fileURL, resp.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return err
+	}
+	fmt.Println(string(data))
 	return nil
 }
 

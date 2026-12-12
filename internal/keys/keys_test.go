@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"gameservices/internal/app"
+	"gameservices/internal/boardfiles"
 	"gameservices/internal/keys"
 	"gameservices/internal/pow"
 	"gameservices/internal/store"
@@ -179,7 +180,8 @@ func TestCreatedKeysWorkWithTheService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	built, err := app.Build(app.Settings{Issuer: s.Issuer, SigningKey: signing, SigningKeyID: s.KeyID, MACKey: mac, PowDifficulty: pow.Fixed(4), Store: store.NewMemory()})
+	built, err := app.Build(app.Settings{Issuer: s.Issuer, SigningKey: signing, SigningKeyID: s.KeyID, MACKey: mac, PowDifficulty: pow.Fixed(4), Store: store.NewMemory(),
+		Leaderboard: store.NewMemoryLeaderboard(), BoardFiles: boardfiles.NewMemory(), BoardURL: "http://boards.invalid"})
 	if err != nil {
 		t.Fatal(err)
 	}
