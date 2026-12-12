@@ -83,13 +83,13 @@ The budget topic and cutoff infrastructure belong to Project Hosting, so this ne
 
 ## Requested: development rulesets
 
-Pocket Lab changed Time to Spare's rules on 2026-12-12 and asked for two changes here. The first is built but not yet deployed; the second is open.
+Pocket Lab changed Time to Spare's rules on 2026-12-12 and asked for two changes here. The first is deployed to development; the second is open.
 
 The new rules add checkpoint time boosts and a limit of 3 retries per run. A run that uses up its retries ends as a DNF and is reported too. The score is now one integer: stages cleared × 100,000, plus the banked deciseconds (still capped at 36,000). Finishes score 800,000 to 836,000 and DNFs score less. The board therefore ranks every finish above every DNF, with no new field.
 
 Pocket Lab keeps ruleset `1` for these rules. That ruleset is still in development, and its board holds no real players' entries.
 
-1. **Widen ruleset `1`'s bounds to `0`–`836000`.** Built on 2026-12-12. Until it is deployed, the development board rejects finishes as `invalid_score`.
+1. **Widen ruleset `1`'s bounds to `0`–`836000`.** Done in release `b9245d7`, deployed to development on 2026-12-12.
 2. **Keep a ruleset open for development**, so rule changes never mix development scores with released ones. There are two ways to do it:
    - **A standing WIP ruleset.** Add ruleset `2` now, and always keep the newest ruleset as work in progress. Its bounds may change in place until it is released, and then the next number opens.
    - **An explicit dev ruleset**, for example `dev`, on every board. Its bounds and rules may change at any time, and its entries may be cleared. Released rulesets stay frozen.

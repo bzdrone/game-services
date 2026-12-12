@@ -210,7 +210,7 @@ With no traffic: table storage, logs, and the budget cutoff's two alarms. No KMS
 
 ## Leaderboard slice
 
-Status: deployed to development on 2026-12-11 with release `49c0042`, which adds the [leaderboard first slice](../services/leaderboards/first-slice.md). Every requirement below is met there. Builds from that release on refuse to start without these variables; the build before it ignores them, so it remains a rollback.
+Status: deployed to development on 2026-12-11 with release `49c0042`, which adds the [leaderboard first slice](../services/leaderboards/first-slice.md). Release `b9245d7` (deployed 2026-12-12) only raises Time to Spare's score bound and needs nothing new. Every requirement below is met there. Builds from that release on refuse to start without these variables; the build before it ignores them, so it remains a rollback.
 
 **Environment variables,** all required by that release; it refuses to start without them, as with the others:
 

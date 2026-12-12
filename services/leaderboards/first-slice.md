@@ -2,7 +2,7 @@
 
 A public online board for Time to Spare: a signed-in player posts the result of a finished run, the service keeps each player's best score, and the top 100 are published as a static file anyone can read.
 
-Status: deployed to development (2026-12-11), release `49c0042`, test players only. Done-when items 1 to 4 are met; item 5 waits for an idle period. The decisions below were made on 2026-12-11, and the board's bounds and ruleset were agreed with Pocket Lab the same day. On 2026-12-12 Pocket Lab added DNFs to the score, and ruleset `1`'s bounds were raised to match; that build is not yet deployed.
+Status: deployed to development (2026-12-11), release `49c0042`, test players only; the current release is `b9245d7` (2026-12-12). Done-when items 1 to 4 are met; item 5 waits for an idle period. The decisions below were made on 2026-12-11, and the board's bounds and ruleset were agreed with Pocket Lab the same day. On 2026-12-12 Pocket Lab added DNFs to the score, and ruleset `1`'s bounds were raised to match in release `b9245d7`, deployed to development the same day.
 
 ## Decisions (2026-12-11)
 
