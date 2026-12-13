@@ -272,7 +272,18 @@ Not deployed. What a release with [Google account linking](../services/login/goo
 
 They go into every operational profile before they are deployed: their throttles in `normal`, zero in `paused`.
 
-**Static files,** on the issuer's host: `/privacy` and `/`, a short homepage linking the policy. Game Services writes their text.
+**Static files,** on the issuer's host, from this repository's `site/login/`:
+
+| Path | File | Content type |
+|---|---|---|
+| `/` | `index.html` | `text/html; charset=utf-8` |
+| `/privacy` | `privacy.html` | `text/html; charset=utf-8` |
+
+- Served with no `.html` in the address, since Google's consent screen and the game link to `/privacy`. Stored in S3 under a key without the extension, the content type must be set explicitly.
+- No scripts, cookies or outside resources. A short cache, such as `max-age=300`, lets a corrected policy appear quickly.
+- They must not replace or shadow the `.well-known` files.
+
+**Mail:** `privacy@battlestuffsgv.net` forwarded to the operator. The policy names it, so it must deliver before the pages are published. How it is forwarded is the host's choice; it needs MX records on the domain.
 
 **Data:** two new item kinds in the login table, a link lookup at (`GOOGLE#<sub>`, `LINK`) and the player's link at (`PLAYER#<id>`, `LINK#google`), and an `expires_at` attribute on linked players' refresh tokens. No new table, index or TTL.
 

@@ -12,7 +12,7 @@ Status: the service side is built and its tests pass (2026-12-12). Not deployed:
 - **The game trades Google's code for the ID token,** using PKCE. The service never holds a Google secret. It checks the ID token instead.
 - **Signing in with a Google account that is already linked switches the device to that player.** Nothing merges. The device's own guest is left as it was.
 - **A linked player's refresh tokens expire when unused,** and each use pushes the expiry back. Tokens are not replaced on use while handhelds share a computer's token. Guest tokens still never expire.
-- **The privacy policy and a short homepage are published on the issuer's host,** beside the issuer files. Game Services owns their text; Project Hosting publishes them.
+- **The privacy policy and a short homepage are published on the issuer's host,** beside the issuer files. Game Services owns their text, in [`site/login/`](../../site/login/); Project Hosting publishes them. Requests go to `privacy@battlestuffsgv.net`, answered within 30 days.
 
 ## Why now
 
@@ -118,7 +118,8 @@ For the [deployment contract](../../docs/DEPLOYMENT.md), once the plan is accept
 - **DynamoDB permissions on the login table:** add `ConditionCheckItem` (linking and a switch check, in their transactions, that the player still exists) and `DeleteItem` (removing a link's lookup when a player is deleted). Linking also updates the player's refresh tokens inside its transaction, which `UpdateItem` already allows.
 - Both routes go into every operational profile before they are deployed: suggested 1 per second, burst 2, each, in `normal`; zero in `paused`.
 - The function makes outbound HTTPS requests to Google's key set. A function outside a VPC can, so nothing changes unless the function moves into one.
-- Two static pages on the issuer's host: `/privacy` and `/` (a short homepage naming the service and linking the policy).
+- Two static pages on the issuer's host: `/privacy` and `/` (a short homepage naming the service and linking the policy). Their text is written: [`site/login/privacy.html`](../../site/login/privacy.html) and [`site/login/index.html`](../../site/login/index.html).
+- Mail to `privacy@battlestuffsgv.net` forwarded to the operator, working before the pages are published.
 - Google Cloud, set up by the operator: a project; an OAuth client of type **Desktop app**; and the consent screen's branding (name, homepage, privacy policy). Google may ask to verify the host's domain, through a DNS record Project Hosting adds.
 
 ## Flood resistance

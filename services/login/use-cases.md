@@ -81,9 +81,12 @@ Situations the login and leaderboard services must handle, and the features each
 - **Short retention** for any request logs added for UC2, since IP addresses are personal data, and inclusion of those logs in deletions.
 - Possibly a way to **leave the public boards but keep playing,** for a player who wants neither deletion nor publicity. See [open questions](#open-questions).
 
+## Decided: contact and response time (2026-12-12)
+
+Requests go to `privacy@battlestuffsgv.net`, an address on the service's domain forwarded to the operator, and are answered within 30 days. The [privacy policy](../../site/login/privacy.html) publishes both. The address must deliver mail before the policy is published.
+
 ## Open questions
 
 - Should an operator delete a player on any request that names a player ID, given that guests are pseudonymous and a deletion only loses scores? Should revoking tokens or banning need more proof?
-- Where is the contact for requests published, and what response time does the notice promise?
 - Should a player be able to hide from public boards without deleting their player?
 - Does a ban need an expiry, or only manual unbanning?
