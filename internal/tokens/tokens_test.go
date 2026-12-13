@@ -142,3 +142,42 @@ func TestMACPurposeSeparation(t *testing.T) {
 		t.Fatal("tag accepted for another purpose")
 	}
 }
+
+func TestLinkNonce(t *testing.T) {
+	mac, _ := NewMAC(bytes.Repeat([]byte{6}, 32))
+	now := time.Unix(1_800_000_000, 0)
+	nonce, err := NewLinkNonce(mac, "p_abc", now.Add(10*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(nonce, "p_abc") {
+		t.Error("nonce reveals the player ID")
+	}
+	if err := CheckLinkNonce(mac, nonce, "p_abc", now); err != nil {
+		t.Fatalf("valid nonce: %v", err)
+	}
+	if err := CheckLinkNonce(mac, nonce, "p_abc", now.Add(10*time.Minute)); err != nil {
+		t.Errorf("at expiry: %v", err)
+	}
+	if err := CheckLinkNonce(mac, nonce, "p_abc", now.Add(10*time.Minute+time.Second)); !errors.Is(err, ErrInvalidLinkNonce) {
+		t.Errorf("expired: got %v", err)
+	}
+	if err := CheckLinkNonce(mac, nonce, "p_other", now); !errors.Is(err, ErrInvalidLinkNonce) {
+		t.Errorf("other player: got %v", err)
+	}
+	parts := strings.Split(nonce, ".")
+	later := strings.Join([]string{"9999999999", parts[1], parts[2]}, ".")
+	if err := CheckLinkNonce(mac, later, "p_abc", now); !errors.Is(err, ErrInvalidLinkNonce) {
+		t.Errorf("extended expiry: got %v", err)
+	}
+	// A tag for another purpose with the same parts is refused.
+	refreshTag := mac.Tag(refreshPurpose, "p_abc", parts[0], parts[1])
+	if err := CheckLinkNonce(mac, parts[0]+"."+parts[1]+"."+refreshTag, "p_abc", now); !errors.Is(err, ErrInvalidLinkNonce) {
+		t.Errorf("other purpose: got %v", err)
+	}
+	for _, s := range []string{"", "a.b", "a.b.c.d", strings.Repeat("a", 200)} {
+		if err := CheckLinkNonce(mac, s, "p_abc", now); !errors.Is(err, ErrInvalidLinkNonce) {
+			t.Errorf("malformed %q: got %v", s, err)
+		}
+	}
+}

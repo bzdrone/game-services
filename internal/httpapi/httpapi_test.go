@@ -38,6 +38,18 @@ func (c *countingStore) LoadRefreshToken(ctx context.Context, p, t string) (stor
 	c.calls.Add(1)
 	return c.Store.LoadRefreshToken(ctx, p, t)
 }
+func (c *countingStore) LoadLinks(ctx context.Context, p string) ([]store.Link, error) {
+	c.calls.Add(1)
+	return c.Store.LoadLinks(ctx, p)
+}
+func (c *countingStore) LoadLinkedPlayer(ctx context.Context, provider, subject string) (string, error) {
+	c.calls.Add(1)
+	return c.Store.LoadLinkedPlayer(ctx, provider, subject)
+}
+func (c *countingStore) CreateLink(ctx context.Context, l store.Link, exp time.Time) error {
+	c.calls.Add(1)
+	return c.Store.CreateLink(ctx, l, exp)
+}
 
 // countingBoards counts leaderboard storage calls.
 type countingBoards struct {
@@ -66,7 +78,9 @@ type harness struct {
 	files  *boardfiles.Memory
 }
 
-func newHarness(t *testing.T) *harness {
+// newHarness builds the API on in-memory storage. configure, if given, can
+// change the settings, such as to turn on Google linking.
+func newHarness(t *testing.T, configure ...func(*app.Settings)) *harness {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
@@ -77,11 +91,15 @@ func newHarness(t *testing.T) *harness {
 	st := &countingStore{Store: store.NewMemory()}
 	boards := &countingBoards{Leaderboard: store.NewMemoryLeaderboard()}
 	files := boardfiles.NewMemory()
-	built, err := app.Build(app.Settings{
+	settings := app.Settings{
 		Issuer: "http://test.invalid", SigningKey: key, SigningKeyID: "k1",
 		MACKey: macKey, PowDifficulty: pow.Fixed(8), Store: st,
 		Leaderboard: boards, BoardFiles: files, BoardURL: "https://boards.test",
-	})
+	}
+	for _, f := range configure {
+		f(&settings)
+	}
+	built, err := app.Build(settings)
 	if err != nil {
 		t.Fatal(err)
 	}

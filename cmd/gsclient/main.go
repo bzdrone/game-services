@@ -2,9 +2,16 @@
 //
 //	gsclient [-url URL] [-state FILE] create | me | refresh | rename NAME | delete
 //	gsclient [-url URL] [-state FILE] result BOARD RULESET SCORE | board FILE_URL
+//	gsclient [-url URL] [-state FILE] link-nonce | link-google NONCE < ID_TOKEN_FILE
 //
 // result posts the saved player's own result, finished now; board prints a
 // published board file.
+//
+// link-nonce prints a nonce and the Google client ID, for signing in to Google
+// by hand; link-google sends the resulting ID token, read from standard input
+// so it stays out of shell history. If the Google account is linked to
+// another player, link-google saves that player's credentials and moves the
+// previous ones to FILE.previous.
 //
 // The state file holds the refresh token, which is a bearer credential: anyone
 // with the file can act as the player.
@@ -21,6 +28,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"gameservices/internal/pow"
@@ -45,6 +53,7 @@ func main() {
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: gsclient [-url URL] [-state FILE] create | me | refresh | rename NAME | delete")
 		fmt.Fprintln(os.Stderr, "       gsclient [-url URL] [-state FILE] result BOARD RULESET SCORE | board FILE_URL")
+		fmt.Fprintln(os.Stderr, "       gsclient [-url URL] [-state FILE] link-nonce | link-google NONCE < ID_TOKEN_FILE")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -83,6 +92,14 @@ func main() {
 			os.Exit(2)
 		}
 		err = c.board(args[1])
+	case "link-nonce":
+		err = c.linkNonce()
+	case "link-google":
+		if len(args) != 2 {
+			flag.Usage()
+			os.Exit(2)
+		}
+		err = c.linkGoogle(args[1], os.Stdin)
 	default:
 		flag.Usage()
 		os.Exit(2)
@@ -175,6 +192,48 @@ func (c *client) result(board, ruleset, score string) error {
 		return err
 	}
 	return printJSON(out)
+}
+
+func (c *client) linkNonce() error {
+	var out map[string]any
+	if err := c.authed(http.MethodPost, "/v1/me/link-nonces", nil, &out); err != nil {
+		return err
+	}
+	return printJSON(out)
+}
+
+func (c *client) linkGoogle(nonce string, idToken io.Reader) error {
+	raw, err := io.ReadAll(io.LimitReader(idToken, 8192))
+	if err != nil {
+		return err
+	}
+	var out struct {
+		Result       string `json:"result"`
+		PlayerID     string `json:"player_id"`
+		DisplayName  string `json:"display_name"`
+		RefreshToken string `json:"refresh_token"`
+		AccessToken  string `json:"access_token"`
+	}
+	body := map[string]any{"id_token": strings.TrimSpace(string(raw)), "nonce": nonce}
+	if err := c.authed(http.MethodPost, "/v1/me/links/google", body, &out); err != nil {
+		return err
+	}
+	if out.Result != "switched" {
+		fmt.Println("linked")
+		return nil
+	}
+	previous, err := c.load()
+	if err != nil {
+		return err
+	}
+	if err := os.Rename(c.statePath, c.statePath+".previous"); err != nil {
+		return err
+	}
+	if err := c.save(state{URL: c.base, PlayerID: out.PlayerID, RefreshToken: out.RefreshToken, AccessToken: out.AccessToken}); err != nil {
+		return err
+	}
+	fmt.Printf("switched to %s (%s); %s's credentials moved to %s.previous\n", out.PlayerID, out.DisplayName, previous.PlayerID, c.statePath)
+	return nil
 }
 
 // board prints a published board file. It needs no credentials.

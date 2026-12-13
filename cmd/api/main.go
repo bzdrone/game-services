@@ -15,6 +15,7 @@
 //	BOARD_BUCKET          S3 bucket for published board files
 //	BOARD_PREFIX          key prefix in that bucket; nothing is written outside it
 //	BOARD_URL             public HTTPS URL serving that prefix
+//	GOOGLE_CLIENT_ID      optional; Google OAuth client ID (public). Unset turns linking off
 package main
 
 import (
@@ -141,6 +142,8 @@ func setup(ctx context.Context) (http.Handler, error) {
 		Leaderboard:   store.NewDynamoLeaderboard(db, boardTable),
 		BoardFiles:    boardfiles.NewS3(s3.NewFromConfig(cfg), boardBucket, boardPrefix),
 		BoardURL:      strings.TrimSuffix(boardURL, "/"),
+		// Optional: without it the linking routes answer 503 linking_unavailable.
+		GoogleClientID: os.Getenv("GOOGLE_CLIENT_ID"),
 	})
 	if err != nil {
 		return nil, err

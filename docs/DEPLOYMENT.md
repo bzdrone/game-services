@@ -249,6 +249,35 @@ So, as with `POW_DIFFICULTY_PARAM`, deploying across that release changes the va
 
 **Idle cost:** the second table's storage and a few kilobytes of board files. No new always-on resources.
 
+## Google linking slice (proposed)
+
+Not deployed. What a release with [Google account linking](../services/login/google-linking.md) needs, beyond the leaderboard slice:
+
+**Environment variable,** optional:
+
+| Variable | Meaning |
+|---|---|
+| `GOOGLE_CLIENT_ID` | The Google OAuth client ID, of type Desktop app. Public. Unset, the function starts as before and both new routes answer `503 linking_unavailable` |
+
+**Permissions,** added on the login table: `ConditionCheckItem` and `DeleteItem`. The leaderboard table's are unchanged.
+
+**Outbound HTTPS** from the function to `www.googleapis.com`, for Google's keys. A function outside a VPC has it already.
+
+**HTTP API:** two new routes.
+
+| Route | JWT authorizer | Throttle (*suggested* for development) |
+|---|---|---|
+| `POST /v1/me/link-nonces` | yes | 1 per second, burst 2 |
+| `POST /v1/me/links/google` | yes | 1 per second, burst 2 |
+
+They go into every operational profile before they are deployed: their throttles in `normal`, zero in `paused`.
+
+**Static files,** on the issuer's host: `/privacy` and `/`, a short homepage linking the policy. Game Services writes their text.
+
+**Data:** two new item kinds in the login table, a link lookup at (`GOOGLE#<sub>`, `LINK`) and the player's link at (`PLAYER#<id>`, `LINK#google`), and an `expires_at` attribute on linked players' refresh tokens. No new table, index or TTL.
+
+**Idle cost:** none new.
+
 ## Open questions
 
 - **Later:** a faster release path than a reviewed apply of the whole deployment, such as a scoped release role or a pipeline. The host has deferred it while the contract keeps changing; it blocks no release.

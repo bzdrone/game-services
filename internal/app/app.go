@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"gameservices/internal/googleid"
 	"gameservices/internal/httpapi"
 	"gameservices/internal/leaderboards"
 	"gameservices/internal/login"
@@ -31,7 +32,11 @@ type Settings struct {
 	// BoardFiles publishes board files, served at BoardURL.
 	BoardFiles leaderboards.Publisher
 	BoardURL   string
-	Now        func() time.Time
+	// GoogleClientID enables Google linking when set. It is public.
+	GoogleClientID string
+	// GoogleKeysURL defaults to Google's published keys; tests use a fake.
+	GoogleKeysURL string
+	Now           func() time.Time
 }
 
 // Built holds the wired service and its HTTP handler.
@@ -68,6 +73,13 @@ func Build(s Settings) (*Built, error) {
 	}
 	verifier := tokens.NewVerifier(map[string]*rsa.PublicKey{s.SigningKeyID: &s.SigningKey.PublicKey}, s.Issuer, s.Now)
 	svc := login.NewService(s.Store, signer, mac, issuer, s.Now)
+	if s.GoogleClientID != "" {
+		google, err := googleid.New(googleid.Config{ClientID: s.GoogleClientID, KeysURL: s.GoogleKeysURL, Now: s.Now})
+		if err != nil {
+			return nil, err
+		}
+		svc.WithGoogle(google)
+	}
 	boards := leaderboards.NewService(leaderboards.Boards, s.Leaderboard, s.Store, s.BoardFiles, s.BoardURL, s.Now)
 	return &Built{Handler: httpapi.New(svc, boards, verifier), Verifier: verifier, Service: svc, Boards: boards}, nil
 }

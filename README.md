@@ -75,6 +75,7 @@ Payments stay on the platforms, which handle cards and refunds. Income is still 
 ## Status
 
 - **Login, guest identity:** the first slice is built and its tests pass. Project Hosting deployed it to a development environment on AWS (2026-12-10), and the command-line client completed the full flow against it. Since 2026-12-11 the deployment has its own budget cutoff and an issuer on the host's own domain. Test players only; real players are a separate decision. See [services/login/first-slice.md](services/login/first-slice.md).
+- **Google account linking:** the service side is built and its tests pass (2026-12-12); not deployed. See [services/login/google-linking.md](services/login/google-linking.md).
 - **Leaderboards:** the first slice, a public Time to Spare board, is deployed to the development environment (2026-12-11) and passed end to end there. Test players only. See [services/leaderboards/first-slice.md](services/leaderboards/first-slice.md).
 - **Everything else:** rough design only.
 

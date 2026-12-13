@@ -2,7 +2,7 @@
 
 A guest player links a Google account, so the identity survives a lost device and can be signed into again on a new computer. This is the plan for building it; the reasons and alternatives are in the [README](README.md#account-linking-with-google-and-facebook-later), and the situations it serves are in [use cases](use-cases.md).
 
-Status: proposed, not built.
+Status: the service side is built and its tests pass (2026-12-12). Not deployed: deploying it needs the [deployment changes](#deployment-changes), the Google Cloud setup and the two static pages. Pocket Lab's side is not built.
 
 ## Decisions (2026-12-12)
 
@@ -50,7 +50,7 @@ game                         system browser / Google              service
  | <------------------------------------ linked, or switched + tokens  |
 ```
 
-1. The signed-in game asks the service for a link nonce. The nonce is stateless, like a proof-of-work challenge: random bytes, the player ID and an expiry of 10 minutes, signed with the existing HMAC key (`tokens.MAC`). The response also carries the Google client ID, so the game needs no Google settings of its own.
+1. The signed-in game asks the service for a link nonce. The nonce is stateless, like a proof-of-work challenge: `<expiry>.<random>.<tag>`, an expiry 10 minutes ahead, 16 random bytes, and a tag from the existing HMAC key (`tokens.MAC`) over those and the player ID. The player ID is in the tag but not in the nonce, so Google never sees it. The response also carries the Google client ID, so the game needs no Google settings of its own.
 2. The game listens on `127.0.0.1` on a random free port, then opens the system browser (never an embedded web view, which Google refuses) at Google's authorization endpoint with: the client ID; `redirect_uri` `http://127.0.0.1:<port>`; `response_type=code`; `scope=openid`; a PKCE `code_challenge` (S256); a random `state`; and the nonce.
 3. Google redirects the browser to the loopback address with `code` and `state`. The game checks `state`, shows a page saying the browser tab can be closed, and stops listening.
 4. The game posts the code, the PKCE verifier, the same `redirect_uri` and the client ID to Google's token endpoint, and gets an `id_token`. Desktop clients are public clients, so no client secret is needed.
@@ -75,13 +75,20 @@ Outcomes of `POST /v1/me/links/google`:
 | The Google account is linked to another player | Issue a refresh token for that player. `200 {"result": "switched", "player_id", "display_name", "refresh_token", "access_token", "expires_in"}`. The caller's guest is unchanged |
 | The caller is already linked to a different Google account | `409 already_linked` (unlinking is deferred) |
 | The ID token or nonce fails a check | `401 invalid_link` |
+| The player linked to the Google account is banned | `403 player_banned`; no token is issued |
+| Google's keys cannot be fetched | `503 provider_unavailable` |
+| The link kept changing during the request (three tries) | `409 link_conflict`; try again |
+| The caller's player no longer exists | `404 player_not_found` |
+| The server has no `GOOGLE_CLIENT_ID` (both routes) | `503 linking_unavailable` |
+
+When a conditional write fails because another request linked the same account or player at the same moment, the service reads again and gives the outcome for what it finds, so two racing requests end with one owner and the other caller switched to it. A lookup left by a player whose deletion failed part-way is removed when found, and the account can then be linked again.
 
 ### Checking the ID token
 
 The service checks, in order of cost:
 
 1. The nonce: its signature, its expiry, and that its player ID is the caller's.
-2. The ID token's signature, with Google's published keys (`https://www.googleapis.com/oauth2/v3/certs`, found through Google's discovery document). Keys are cached in memory for as long as Google's `Cache-Control` allows, and fetched again for an unknown `kid`.
+2. The ID token's signature (RS256 only), with Google's published keys at `https://www.googleapis.com/oauth2/v3/certs`, the `jwks_uri` of Google's discovery document. The address is fixed rather than read from the discovery document each time. Keys are cached in memory for as long as Google's `Cache-Control` allows (between a minute and a day; Google sent about 6.8 hours on 2026-12-12), and fetched again for an unknown `kid` at most once a minute.
 3. Its claims: `iss` is `https://accounts.google.com` or `accounts.google.com`; `aud` is the configured client ID; `azp`, if present, is the client ID too; `exp` has not passed; `nonce` equals the nonce sent.
 4. The Google account ID is the `sub` claim, which Google never reuses or changes. Email and name are never read or stored.
 
@@ -107,7 +114,9 @@ Two new items in the login table, written in one transaction:
 For the [deployment contract](../../docs/DEPLOYMENT.md), once the plan is accepted:
 
 - Two new routes behind the JWT authorizer, each with its own throttle.
-- A new setting `GOOGLE_CLIENT_ID`. It is public, so it can be an environment variable.
+- A new setting `GOOGLE_CLIENT_ID`. It is public, so it can be an environment variable. It is optional: without it the function starts as before, and both new routes answer `503 linking_unavailable`, so the build can be deployed before the Google client exists.
+- **DynamoDB permissions on the login table:** add `ConditionCheckItem` (linking and a switch check, in their transactions, that the player still exists) and `DeleteItem` (removing a link's lookup when a player is deleted). Linking also updates the player's refresh tokens inside its transaction, which `UpdateItem` already allows.
+- Both routes go into every operational profile before they are deployed: suggested 1 per second, burst 2, each, in `normal`; zero in `paused`.
 - The function makes outbound HTTPS requests to Google's key set. A function outside a VPC can, so nothing changes unless the function moves into one.
 - Two static pages on the issuer's host: `/privacy` and `/` (a short homepage naming the service and linking the policy).
 - Google Cloud, set up by the operator: a project; an OAuth client of type **Desktop app**; and the consent screen's branding (name, homepage, privacy policy). Google may ask to verify the host's domain, through a DNS record Project Hosting adds.
@@ -127,14 +136,23 @@ For the [deployment contract](../../docs/DEPLOYMENT.md), once the plan is accept
 
 ## Testing
 
-- Unit tests with a fake Google issuer: a local key pair and key set, tokens with wrong `iss`, `aud`, `azp`, `nonce`, expiry and signature, an unknown `kid`, and a key rotation.
-- Handler tests for every outcome in the table above, including the two conditional writes racing.
-- `gsclient link-google --id-token TOKEN` and `gsclient link-nonce`, so the service side can be tested with a token obtained by hand.
+Built and passing, including with the race detector:
+
+- Unit tests with a fake Google issuer: a local key pair and key set, tokens with wrong `iss`, `aud`, `azp`, `nonce`, expiry, signature and algorithm, an unknown `kid`, a key rotation, a burst of unknown `kid`s fetching once, the cache following `max-age`, and Google's keys unavailable. The key set parser also read Google's live key set.
+- Link nonce tests: expiry, another player, a changed expiry, a tag made for another purpose.
+- Handler tests: linked, linked again, switched (the new token works for the linked player, and the second device's guest is unchanged), `already_linked`, deleting a linked player frees the account, `linking_unavailable`, and bad nonces and tokens rejected before any storage call.
+- Service tests: idle expiry of linked and switched tokens while guest tokens keep working, racing links, a stale lookup, a banned owner, and a deleted caller.
+- `gsclient link-nonce` prints a nonce and the client ID; `gsclient link-google NONCE < FILE` sends an ID token obtained by hand, read from standard input to keep it out of shell history. On a switch it saves the linked player's credentials and moves the previous ones to `FILE.previous`.
+- `cmd/local -google-client-id ID` turns linking on for the local server, against Google's real keys.
+
+Not tested here: the DynamoDB store, which has no local test database, as before. The end-to-end run below covers it.
+
+Still to do:
 - End to end on the development deployment with a Google test user, with the OAuth client in testing mode. One check Google's guide does not settle: that a Desktop app client accepts a loopback redirect on any port without registering it.
 
 ## Done when
 
-1. Unit and handler tests pass, including the race detector.
+1. Unit and handler tests pass, including the race detector. *Done 2026-12-12.*
 2. A test player links a Google test account, deletes its credential file, signs in again on the same computer with Google, and is back as the same player with the same scores.
 3. Deleting a linked player removes both link items.
 4. A linked token unused past the idle period is refused; a used one keeps working.

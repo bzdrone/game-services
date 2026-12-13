@@ -23,6 +23,7 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:8080", "listen address")
 	difficulty := flag.Int("difficulty", 16, "proof-of-work difficulty in leading zero bits")
 	boardsDir := flag.String("boards-dir", "out/boards", "folder for published board files")
+	googleClientID := flag.String("google-client-id", "", "Google OAuth client ID; empty turns linking off")
 	flag.Parse()
 
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -37,15 +38,16 @@ func main() {
 	const keyID = "local-1"
 
 	built, err := app.Build(app.Settings{
-		Issuer:        issuer,
-		SigningKey:    key,
-		SigningKeyID:  keyID,
-		MACKey:        macKey,
-		PowDifficulty: pow.Fixed(*difficulty),
-		Store:         store.NewMemory(),
-		Leaderboard:   store.NewMemoryLeaderboard(),
-		BoardFiles:    boardfiles.NewFolder(*boardsDir),
-		BoardURL:      issuer + "/boards",
+		Issuer:         issuer,
+		SigningKey:     key,
+		SigningKeyID:   keyID,
+		MACKey:         macKey,
+		PowDifficulty:  pow.Fixed(*difficulty),
+		Store:          store.NewMemory(),
+		Leaderboard:    store.NewMemoryLeaderboard(),
+		BoardFiles:     boardfiles.NewFolder(*boardsDir),
+		BoardURL:       issuer + "/boards",
+		GoogleClientID: *googleClientID,
 	})
 	if err != nil {
 		log.Fatal(err)

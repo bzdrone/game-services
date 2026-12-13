@@ -38,6 +38,8 @@ func New(svc *login.Service, boards *leaderboards.Service, verifier *tokens.Veri
 	mux.HandleFunc("GET /v1/me", a.requirePlayer(a.getMe))
 	mux.HandleFunc("PUT /v1/me/display-name", a.requirePlayer(a.putDisplayName))
 	mux.HandleFunc("DELETE /v1/me", a.requirePlayer(a.deleteMe))
+	mux.HandleFunc("POST /v1/me/link-nonces", a.requirePlayer(a.postLinkNonce))
+	mux.HandleFunc("POST /v1/me/links/google", a.requirePlayer(a.postGoogleLink))
 	mux.HandleFunc("POST /v1/results", a.requirePlayer(a.postResult))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such route")
@@ -153,7 +155,7 @@ func (a *api) createSession(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) getMe(w http.ResponseWriter, r *http.Request) {
-	p, err := a.svc.LoadPlayer(r.Context(), playerIDFrom(r))
+	p, err := a.svc.LoadProfile(r.Context(), playerIDFrom(r))
 	switch {
 	case errors.Is(err, login.ErrPlayerNotFound):
 		writeError(w, http.StatusNotFound, "player_not_found", "the player does not exist")
@@ -164,6 +166,7 @@ func (a *api) getMe(w http.ResponseWriter, r *http.Request) {
 			"player_id":    p.ID,
 			"display_name": p.DisplayName,
 			"created_at":   p.CreatedAt.UTC().Format(time.RFC3339),
+			"linked":       p.Linked,
 		})
 	}
 }
@@ -201,6 +204,68 @@ func (a *api) deleteMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) postLinkNonce(w http.ResponseWriter, r *http.Request) {
+	n, err := a.svc.IssueLinkNonce(playerIDFrom(r))
+	switch {
+	case errors.Is(err, login.ErrLinkingUnavailable):
+		writeLinkingUnavailable(w)
+	case err != nil:
+		writeInternal(w, err)
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{
+			"nonce":            n.Nonce,
+			"google_client_id": n.GoogleClientID,
+			"expires_in":       secondsUntil(n.ExpiresAt),
+		})
+	}
+}
+
+// postGoogleLink links the caller to a Google account, or signs in as the
+// player already linked to it.
+func (a *api) postGoogleLink(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		IDToken string `json:"id_token"`
+		Nonce   string `json:"nonce"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	out, err := a.svc.LinkGoogle(r.Context(), playerIDFrom(r), req.IDToken, req.Nonce)
+	switch {
+	case errors.Is(err, login.ErrLinkingUnavailable):
+		writeLinkingUnavailable(w)
+	case errors.Is(err, login.ErrInvalidLink):
+		writeError(w, http.StatusUnauthorized, "invalid_link", "the ID token or link nonce is invalid or expired")
+	case errors.Is(err, login.ErrProviderUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "provider_unavailable", "Google could not be reached; try again later")
+	case errors.Is(err, login.ErrAlreadyLinked):
+		writeError(w, http.StatusConflict, "already_linked", "this player is linked to another Google account")
+	case errors.Is(err, login.ErrLinkConflict):
+		writeError(w, http.StatusConflict, "link_conflict", "the link changed during the request; try again")
+	case errors.Is(err, login.ErrPlayerBanned):
+		writeError(w, http.StatusForbidden, "player_banned", "the player linked to this Google account is banned")
+	case errors.Is(err, login.ErrPlayerNotFound):
+		writeError(w, http.StatusNotFound, "player_not_found", "the player does not exist")
+	case err != nil:
+		writeInternal(w, err)
+	case out.Switched:
+		writeJSON(w, http.StatusOK, map[string]any{
+			"result":        "switched",
+			"player_id":     out.Player.PlayerID,
+			"display_name":  out.Player.DisplayName,
+			"refresh_token": out.Player.RefreshToken,
+			"access_token":  out.Player.Access.Token,
+			"expires_in":    secondsUntil(out.Player.Access.ExpiresAt),
+		})
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"result": "linked"})
+	}
+}
+
+func writeLinkingUnavailable(w http.ResponseWriter) {
+	writeError(w, http.StatusServiceUnavailable, "linking_unavailable", "account linking is not configured on this server")
 }
 
 // postResult posts the signed-in player's own result for a finished run.
