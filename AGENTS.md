@@ -4,7 +4,7 @@ Read README.md for scope and current status. This project is separate from Pocke
 
 ## Public and private
 
-This repository aims for public release, although that is not yet decided. Private working notes and sensitive material live in `local/`, a separate private repository inside this one's git-ignored `local/` folder. If `local/` exists, read `local/AGENTS.md` and follow it.
+This repository is public. Private working notes and sensitive material live in `local/`, a separate private repository inside this one's git-ignored `local/` folder. If `local/` exists, read `local/AGENTS.md` and follow it.
 
 - Write public files so they could be published: no personal details, private paths, account details, budget figures, or private notes about other projects.
 - Never copy private content from `local/` into public files without approval and the required publication review.

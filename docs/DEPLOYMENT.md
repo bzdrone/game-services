@@ -114,7 +114,7 @@ API Gateway HTTP API, payload format 2.0, one stage.
 
   Two limits of these throttles, found on the development deployment:
 
-  - **The JWT authorizer acts before throttling.** With every throttle at zero, requests to `/v1/me` with a missing or fake token still got `401` from the authorizer, not `429`. So throttles do not limit requests the authorizer rejects; only API Gateway's account-wide limit does, and it is far higher. Whether those requests are billed is an [open question](#open-questions).
+  - **The JWT authorizer acts before throttling.** With every throttle at zero, requests to `/v1/me` with a missing or fake token still got `401` from the authorizer, not `429`. So throttles do not limit requests the authorizer rejects; only API Gateway's account-wide limit does, and it is far higher. A full-day billing check on the development deployment (2026-12-15) was consistent with authorizer-rejected `401`s not being billed; see [Budget cutoff](#budget-cutoff).
   - **The stage default may apply to each route separately.** AWS's documentation does not say whether it is one limit shared by every route without its own throttle, or one limit for each. If it is per route, the three `/v1/me` routes allow 10 requests a second each, and the worst case is about 38 requests a second, not 10. Giving every route its own throttle removes the doubt. The development deployment's `normal` profile still leaves the three `/v1/me` routes on the stage default; the host accepted that uncertainty for development.
 
 - No CORS: clients are games, not web pages.
@@ -202,7 +202,7 @@ Neither may be undone by a routine apply; see [Operational settings](#operationa
 
 Observed on the development deployment (2026-12-11), in a manual test that was fully reversed: reserved concurrency 0 can be set and removed even though the account's concurrency limit is low, and it took nothing from the account's pool. Zero throttles gave `429` on the routes without a login within 15 seconds, and `/v1/me` with a missing or fake token got `401`. The function ran no times while it was off or paused.
 
-The cutoff stops the function and the database, not API Gateway. API Gateway counted the `429`s and `401`s as requests. If counted requests are billed, a paused API still costs a small amount for each request during a flood; see [Open questions](#open-questions).
+The cutoff stops the function and the database, not API Gateway. API Gateway counted the `429`s and `401`s as requests, while no-route `404`s were not counted. A full-day billing check on the development deployment (2026-12-15) compared billed HTTP API request units against Lambda invocations and the `503`s while the function was stopped: the billed units matched invocations plus `503`s, consistent with API Gateway's own authorizer `401`s and throttle `429`s not being metered. Billing data is aggregated by usage type rather than HTTP status, so this is evidence for keeping the cutoff as designed, not a guarantee that every rejected request is free; application-returned `401`s that invoke the function are still billed.
 
 ## Idle cost
 
@@ -323,5 +323,4 @@ Not deployed. What a release with the [server browser first slice](../services/s
 ## Open questions
 
 - **Later:** a faster release path than a reviewed apply of the whole deployment, such as a scoped release role or a pipeline. The host has deferred it while the contract keeps changing; it blocks no release.
-- **Whether throttled and authorizer-rejected requests are billed.** On the development deployment, rejected requests never invoked the function. API Gateway counted the `401`s and `429`s as requests, but not the `404`s for unknown routes. The bill check has started: a first, partial-day sample suggests the `401`s were not billed, and the `429`s are not yet on the bill. This matters most for `401`s: because the authorizer acts before throttling, a flood of requests with bad tokens is not limited by the stage or route throttles. If such requests are billed, its cost is bounded only by API Gateway's account-wide limit, and the budget cutoff does not stop it. That would break the first slice's [bounded total spend](../services/login/first-slice.md#rules) rule.
 - Whether the stage default is one limit shared by every route without its own throttle, or one limit for each (see [HTTP API](#http-api)). Measuring it needs a request with a valid token, or giving every route its own throttle makes it moot. The host accepted it unsettled for development.

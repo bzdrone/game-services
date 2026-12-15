@@ -63,7 +63,7 @@ Payments stay on the platforms, which handle cards and refunds. Income is still 
 - Game Services owns its service behavior, API and data design.
 - Pocket Lab remains a separate game and potential client; integration requires an agreed interface.
 - Project Hosting owns deployment targets, infrastructure code, Terraform state and applies. Game Services owns the code, the build and the [deployment contract](docs/DEPLOYMENT.md); a release that changes the contract says so, and hosting updates the deployment first. No deployment is configured here.
-- This repository aims for public release, though that is not yet decided. Private working notes live in a separate, git-ignored `local/` repository; see [AGENTS.md](AGENTS.md). Do not publish, deploy, or push without explicit approval and the required review. Do not put credentials, personal player data, or production configuration in the repository.
+- This repository is public. Private working notes live in a separate, git-ignored `local/` repository; see [AGENTS.md](AGENTS.md). Do not publish, deploy, or push without explicit approval and the required review. Do not put credentials, personal player data, or production configuration in the repository.
 
 ## Initial design questions
 
@@ -80,7 +80,7 @@ Payments stay on the platforms, which handle cards and refunds. Income is still 
 - **Server browser:** the first slice is built locally and its tests pass (2026-12-15); not deployed. See [services/server-browser/first-slice.md](services/server-browser/first-slice.md).
 - **Everything else:** rough design only.
 
-There is no production deployment and no remote repository.
+There is no production deployment.
 
 ## AI assistance
 
