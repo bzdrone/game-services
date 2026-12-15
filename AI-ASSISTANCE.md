@@ -27,12 +27,13 @@ Models (the agents use them through several services):
 
 | Models | Maker |
 |---|---|
-| Claude Opus, Claude Sonnet | Anthropic |
-| GPT Sol, GPT Terra | OpenAI |
+| Claude Opus, Claude Sonnet, Claude Haiku | Anthropic |
+| GPT Astra, GPT Sol, GPT Terra | OpenAI |
 | Gemini 4 Neon | Google |
 
 A lower-cost model (GPT Terra) is used when other usage limits are
-reached.
+reached. Claude Haiku is not chosen directly, but an agent can use it
+incidentally for helper tasks, such as reading web pages.
 
 ### Generated media
 
@@ -50,8 +51,8 @@ says which kinds it contains.
 
 - **Code-rendered** — an AI coding agent (a text model) writes code, and
   that code draws every frame and synthesizes every sound locally. No model
-  produces the pixels or audio. Code-rendered media is reproducible from the
-  project's source.
+  produces the pixels or audio. Reproducing the output requires the exact
+  rendering code and inputs, which may not be published with the media.
 - **Model-generated** — a generative model (see *Generated media* above)
   produces the frames, images or audio directly from prompts or reference
   inputs. Model-generated media is not reproducible from source.
@@ -73,4 +74,4 @@ account), review what they do, and do not give them credentials you are not
 willing to lose. The author accepts no liability for any use of AI tools
 with this project; see the license for the full warranty disclaimer.
 
-_Last updated: 2026-12-09_
+_Last updated: 2026-12-14_
