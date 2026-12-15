@@ -2,7 +2,7 @@
 
 Lets game servers register themselves and lets players find servers to join.
 
-No implementation or API exists yet. Everything below is a proposed rough design, not built behavior.
+Status: the [first slice](first-slice.md) is built locally and its tests pass; not yet deployed. The notes below capture the initial design and remaining future ideas.
 
 ## Starting point: the Organic Games service server
 
@@ -26,26 +26,26 @@ Gaps it had that this design fills: no authentication, duplicate entries when a 
 ## Registration
 
 ```
-POST   /v1/servers            {"service": "townsweep.1", "port": 6869, "reach": "lan", "lan_address": "192.168.1.10", ...}
+POST   /v1/servers            {"service": "townsweep.1", "address": "192.168.1.10", "port": 6869, ...}
+PUT    /v1/servers/{id}/wan-port  {"port": 7000}
+DELETE /v1/servers/{id}/wan-port
 DELETE /v1/servers/{id}
 ```
 
-- **Address:** the public address is taken from the request's source IP. Only the port is supplied, plus a LAN address for LAN-only servers.
-- **Reach:** `global` or `lan`; see [Global and LAN-only servers](#global-and-lan-only-servers).
+- **Address and automatic LAN/WAN detection:** the game server determines its local outbound IPv4 address (for example, via a connectionless UDP dial) and sends `address` + `port`. The service reads the public IP from the request's source IP. A public `address` matching the source IP registers directly as `wan`; an RFC 1918 private `address` registers as a NAT server (`lan`), initially visible only on the same network until an admin/owner enables a forwarded WAN port via `PUT /v1/servers/{id}/wan-port` (or optional `wan_port`). See [the first slice](first-slice.md) for full details.
 - **Service name:** game plus protocol or ruleset version, such as `townsweep.1`.
 - **No duplicates:** the same (service, public IP, LAN address, port) refreshes the existing entry and returns the same server ID. The LAN address is part of the key so two machines on one network can each host on the same port.
-- **Lease:** an entry expires about 90 seconds after its last registration. A running server re-registers about every 30 seconds and calls `DELETE` on a clean shutdown.
-- **Optional details**, sent with each re-registration: display name, current and maximum players, region.
-- **Requires an access token** from the [login service](../login/README.md). A guest token is enough and needs no player input. Tokens allow a per-identity limit (a few servers each) and bans.
+- **Lease:** an entry expires 90 seconds after its last registration. A running server re-registers about every 30 seconds and calls `DELETE` on a clean shutdown.
+- **Optional details**, sent with each re-registration: display name, current and maximum players, broad region (`na-west`, `na-east`, `sa`, `eu`, `me`, `af`, `as-east`, `as-south`, `oc`).
+- **Requires an access token** from the [login service](../login/README.md). A guest token is enough and needs no player input. Tokens allow a per-identity limit (4 active servers each) and bans.
 
 ## Search
 
 ```
-GET /v1/servers?service=townsweep.1
+GET /v1/servers?service=townsweep.1[&region=na-west&has_space=true&q=alice]
 ```
 
-- Returns address, port, display name and player counts for unexpired entries the client can reach: every global server, plus LAN-only servers on the client's own network.
-- Filters such as region and "has space" can come later.
+- Returns address, port, reach (`lan` or `wan`), display name, region, and player counts for unexpired entries the client can reach: every `wan` server, plus `lan` servers on the client's own network (returning the LAN address on the same network to avoid NAT loopback issues).
 - Requires an access token, to limit scraping.
 
 ## Storage and cleanup
@@ -58,16 +58,16 @@ GET /v1/servers?service=townsweep.1
 
 Players run the first game servers on their own machines. Game servers hosted by the project are a later option, added only once player funding can pay for them (see [Funding](../../README.md#funding-proposed)). Until then no game servers run on AWS, so servers add nothing to hosting costs beyond registration and search requests. A server exists only while its host's machine runs it.
 
-## Global and LAN-only servers
+## WAN and LAN-only servers
 
-Registration supports two kinds of server:
+Registration supports two reachability modes (determined automatically from the server's reported local IP vs its public source IP, plus optional WAN port forwarding on NAT hosts):
 
-| | Global | LAN-only |
+| | WAN | LAN-only |
 |---|---|---|
 | Who can join | Anyone on the internet | Only players on the host's own network (home LAN or Wi-Fi) |
-| Address returned | Public address (request source IP) and port | LAN address supplied by the server, such as `192.168.1.10`, and port |
+| Address returned | Public address (request source IP) and WAN port (or LAN address for same-network clients) | LAN address supplied by the server, such as `192.168.1.10`, and port |
 | Who sees it in search | Every signed-in client | Only clients whose request comes from the same public IP as the server's registration |
-| Host's router | Port forwarded | No changes |
+| Host's router | Direct public IP, or port forwarded + `wan-port` set | No changes |
 | Host's home IP exposed | Yes, to anyone who can search | No; the LAN address is only shown on the same network |
 
 The first servers, starting with the author's, are LAN-only.
@@ -87,16 +87,16 @@ Re-registering every 30 seconds is about 86,000 requests per month for each runn
 
 ## Network and privacy limits
 
-- **Global home hosting:** a player hosting a global server from home needs a forwarded port, or other players cannot connect. Relay and NAT traversal are out of scope for now. LAN-only servers and servers on AWS do not have this problem.
-- **Exposed addresses:** a global player-hosted server's home IP address is visible to anyone who can list it. This is inherent to direct connection. Requiring a token limits who can list; it does not hide the address.
-- **Unverified details:** a server can misstate its name or player count. The address and port are the only details the service can trust, and only the address is checked.
+- **WAN home hosting:** a player hosting a WAN server from home needs a forwarded port (and to set `wan-port`), or other players cannot connect. Relay and NAT traversal are out of scope for now. LAN-only servers and servers with public IPs do not have this problem.
+- **Exposed addresses:** a WAN player-hosted server's home IP address is visible to anyone who can list it. This is inherent to direct connection. Requiring a token limits who can list; it does not hide the address.
+- **Unverified details:** a server can misstate its name or player count. The address and port are the only details the service can trust, and only the public address is checked.
 
 ## Later
 
 - **Join tickets:** before connecting, a client gets a short-lived signed ticket from the service and presents it to the game server, so the server knows who is joining and that they are signed in.
-- **Private servers:** unlisted player-hosted global servers reachable by a join code, so a host can play with friends over the internet without being listed publicly.
+- **Private servers:** unlisted player-hosted WAN servers reachable by a join code, so a host can play with friends over the internet without being listed publicly.
 - **Reachability check:** confirm the registered port answers before listing it.
-- **Project-hosted servers:** once funded by players, servers started on demand and stopped when idle (Project Hosting's planned game servers) would register here as global servers. They are shared and public; the funding pool sets how many can run. The project does not host private servers for individuals.
+- **Project-hosted servers:** once funded by players, servers started on demand and stopped when idle (Project Hosting's planned game servers) would register here as WAN servers. They are shared and public; the funding pool sets how many can run. The project does not host private servers for individuals.
 
 ## Open questions
 

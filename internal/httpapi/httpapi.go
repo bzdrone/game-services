@@ -15,6 +15,7 @@ import (
 	"gameservices/internal/leaderboards"
 	"gameservices/internal/login"
 	"gameservices/internal/pow"
+	"gameservices/internal/servers"
 	"gameservices/internal/tokens"
 )
 
@@ -25,12 +26,13 @@ const MaxBodyBytes = 4096
 type api struct {
 	svc      *login.Service
 	boards   *leaderboards.Service
+	servers  *servers.Service
 	verifier *tokens.Verifier
 }
 
 // New returns the API handler.
-func New(svc *login.Service, boards *leaderboards.Service, verifier *tokens.Verifier) http.Handler {
-	a := &api{svc: svc, boards: boards, verifier: verifier}
+func New(svc *login.Service, boards *leaderboards.Service, srvs *servers.Service, verifier *tokens.Verifier) http.Handler {
+	a := &api{svc: svc, boards: boards, servers: srvs, verifier: verifier}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/challenges", a.getChallenge)
 	mux.HandleFunc("POST /v1/players", a.createPlayer)
@@ -41,6 +43,11 @@ func New(svc *login.Service, boards *leaderboards.Service, verifier *tokens.Veri
 	mux.HandleFunc("POST /v1/me/link-nonces", a.requirePlayer(a.postLinkNonce))
 	mux.HandleFunc("POST /v1/me/links/google", a.requirePlayer(a.postGoogleLink))
 	mux.HandleFunc("POST /v1/results", a.requirePlayer(a.postResult))
+	mux.HandleFunc("POST /v1/servers", a.requirePlayer(a.postServer))
+	mux.HandleFunc("GET /v1/servers", a.requirePlayer(a.getServers))
+	mux.HandleFunc("DELETE /v1/servers/{id}", a.requirePlayer(a.deleteServer))
+	mux.HandleFunc("PUT /v1/servers/{id}/wan-port", a.requirePlayer(a.putServerWANPort))
+	mux.HandleFunc("DELETE /v1/servers/{id}/wan-port", a.requirePlayer(a.deleteServerWANPort))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such route")
 	})
@@ -191,13 +198,19 @@ func (a *api) putDisplayName(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// deleteMe removes the player's leaderboard entries first, so a failure
-// part-way leaves the player able to retry the delete.
+// deleteMe removes the player's leaderboard entries and registered servers
+// first, so a failure part-way leaves the player able to retry the delete.
 func (a *api) deleteMe(w http.ResponseWriter, r *http.Request) {
 	id := playerIDFrom(r)
 	if err := a.boards.RemovePlayer(r.Context(), id); err != nil {
 		writeInternal(w, err)
 		return
+	}
+	if a.servers != nil {
+		if err := a.servers.RemovePlayer(r.Context(), id); err != nil {
+			writeInternal(w, err)
+			return
+		}
 	}
 	if err := a.svc.DeletePlayer(r.Context(), id); err != nil {
 		writeInternal(w, err)
@@ -317,6 +330,242 @@ func (a *api) postResult(w http.ResponseWriter, r *http.Request) {
 			"rank":       rank,
 			"board_url":  out.BoardURL,
 		})
+	}
+}
+
+type registrationJSON struct {
+	ServerID     string `json:"server_id"`
+	Service      string `json:"service"`
+	Reach        string `json:"reach"`
+	LANAddress   string `json:"lan_address,omitempty"`
+	Port         int    `json:"port,omitempty"`
+	WANAddress   string `json:"wan_address,omitempty"`
+	WANPort      int    `json:"wan_port,omitempty"`
+	ExpiresAt    string `json:"expires_at"`
+	RefreshAfter int    `json:"refresh_after"`
+}
+
+func toRegistrationJSON(reg servers.Registration) registrationJSON {
+	return registrationJSON{
+		ServerID:     reg.ServerID,
+		Service:      reg.Service,
+		Reach:        reg.Reach,
+		LANAddress:   reg.LANAddress,
+		Port:         reg.Port,
+		WANAddress:   reg.WANAddress,
+		WANPort:      reg.WANPort,
+		ExpiresAt:    reg.ExpiresAt.UTC().Format(time.RFC3339),
+		RefreshAfter: reg.RefreshAfter,
+	}
+}
+
+type listingJSON struct {
+	ServerID    string `json:"server_id"`
+	DisplayName string `json:"display_name,omitempty"`
+	Address     string `json:"address"`
+	Port        int    `json:"port"`
+	Reach       string `json:"reach"`
+	Players     int    `json:"players"`
+	MaxPlayers  int    `json:"max_players"`
+	Region      string `json:"region,omitempty"`
+}
+
+func writeServersUnavailable(w http.ResponseWriter) {
+	writeError(w, http.StatusServiceUnavailable, "servers_unavailable", "the server browser is not configured on this server")
+}
+
+func (a *api) postServer(w http.ResponseWriter, r *http.Request) {
+	if a.servers == nil {
+		writeServersUnavailable(w)
+		return
+	}
+	var req struct {
+		Service     string `json:"service"`
+		Address     string `json:"address"`
+		Port        *int   `json:"port"`
+		WANPort     *int   `json:"wan_port"`
+		DisplayName string `json:"display_name"`
+		Players     int    `json:"players"`
+		MaxPlayers  int    `json:"max_players"`
+		Region      string `json:"region"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if req.Service == "" || req.Address == "" || req.Port == nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", "service, address and port are required")
+		return
+	}
+	sourceIP, err := servers.ParseClientIP(r.RemoteAddr)
+	if err != nil {
+		writeServersError(w, err)
+		return
+	}
+	reg, err := a.servers.RegisterServer(r.Context(), playerIDFrom(r), sourceIP, servers.RegisterRequest{
+		Service:     req.Service,
+		Address:     req.Address,
+		Port:        *req.Port,
+		WANPort:     req.WANPort,
+		DisplayName: req.DisplayName,
+		Players:     req.Players,
+		MaxPlayers:  req.MaxPlayers,
+		Region:      req.Region,
+	})
+	if err != nil {
+		writeServersError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toRegistrationJSON(reg))
+}
+
+func (a *api) getServers(w http.ResponseWriter, r *http.Request) {
+	if a.servers == nil {
+		writeServersUnavailable(w)
+		return
+	}
+	q := r.URL.Query()
+	for k, vals := range q {
+		switch k {
+		case "service", "region", "has_space", "q":
+			if len(vals) != 1 {
+				writeError(w, http.StatusBadRequest, "invalid_query", "duplicate query parameter")
+				return
+			}
+		default:
+			writeError(w, http.StatusBadRequest, "invalid_query", "unknown query parameter")
+			return
+		}
+	}
+	service := q.Get("service")
+	if service == "" {
+		writeError(w, http.StatusBadRequest, "invalid_query", "service query parameter is required")
+		return
+	}
+	var hasSpace bool
+	if q.Has("has_space") {
+		switch q.Get("has_space") {
+		case "true":
+			hasSpace = true
+		case "false":
+			hasSpace = false
+		default:
+			writeError(w, http.StatusBadRequest, "invalid_query", "has_space must be true or false")
+			return
+		}
+	}
+	requesterIP, err := servers.ParseClientIP(r.RemoteAddr)
+	if err != nil {
+		writeServersError(w, err)
+		return
+	}
+	list, err := a.servers.SearchServers(r.Context(), requesterIP, servers.SearchQuery{
+		Service:  service,
+		Region:   q.Get("region"),
+		HasSpace: hasSpace,
+		Query:    q.Get("q"),
+	})
+	if err != nil {
+		writeServersError(w, err)
+		return
+	}
+	out := make([]listingJSON, 0, len(list))
+	for _, s := range list {
+		out = append(out, listingJSON{
+			ServerID:    s.ServerID,
+			DisplayName: s.DisplayName,
+			Address:     s.Address,
+			Port:        s.Port,
+			Reach:       s.Reach,
+			Players:     s.Players,
+			MaxPlayers:  s.MaxPlayers,
+			Region:      s.Region,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"service": service, "servers": out})
+}
+
+func (a *api) deleteServer(w http.ResponseWriter, r *http.Request) {
+	if a.servers == nil {
+		writeServersUnavailable(w)
+		return
+	}
+	if err := a.servers.DeleteServer(r.Context(), playerIDFrom(r), r.PathValue("id")); err != nil {
+		writeServersError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *api) putServerWANPort(w http.ResponseWriter, r *http.Request) {
+	if a.servers == nil {
+		writeServersUnavailable(w)
+		return
+	}
+	var req struct {
+		Port *int `json:"port"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if req.Port == nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", "port is required")
+		return
+	}
+	reg, err := a.servers.SetWANPort(r.Context(), playerIDFrom(r), r.PathValue("id"), *req.Port)
+	if err != nil {
+		writeServersError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toRegistrationJSON(reg))
+}
+
+func (a *api) deleteServerWANPort(w http.ResponseWriter, r *http.Request) {
+	if a.servers == nil {
+		writeServersUnavailable(w)
+		return
+	}
+	reg, err := a.servers.ClearWANPort(r.Context(), playerIDFrom(r), r.PathValue("id"))
+	if err != nil {
+		writeServersError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toRegistrationJSON(reg))
+}
+
+func writeServersError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, servers.ErrInvalidService):
+		writeError(w, http.StatusBadRequest, "invalid_service", err.Error())
+	case errors.Is(err, servers.ErrInvalidAddress):
+		writeError(w, http.StatusBadRequest, "invalid_address", "the server address must be a private IPv4 or match your public IPv4")
+	case errors.Is(err, servers.ErrIPv4Required):
+		writeError(w, http.StatusBadRequest, "ipv4_required", "an IPv4 connection is required")
+	case errors.Is(err, servers.ErrInvalidPort):
+		writeError(w, http.StatusBadRequest, "invalid_port", err.Error())
+	case errors.Is(err, servers.ErrInvalidDisplayName):
+		writeError(w, http.StatusBadRequest, "invalid_display_name", err.Error())
+	case errors.Is(err, servers.ErrInvalidPlayers):
+		writeError(w, http.StatusBadRequest, "invalid_players", err.Error())
+	case errors.Is(err, servers.ErrInvalidRegion):
+		writeError(w, http.StatusBadRequest, "invalid_region", "the region code is not supported")
+	case errors.Is(err, servers.ErrInvalidServerID):
+		writeError(w, http.StatusBadRequest, "invalid_server_id", "the server ID is not valid")
+	case errors.Is(err, servers.ErrInvalidQuery):
+		writeError(w, http.StatusBadRequest, "invalid_query", "the search query is not valid")
+	case errors.Is(err, servers.ErrNotNATServer):
+		writeError(w, http.StatusBadRequest, "not_nat_server", "WAN port forwarding only applies to NAT servers")
+	case errors.Is(err, servers.ErrPlayerNotFound):
+		writeError(w, http.StatusNotFound, "player_not_found", "the player does not exist")
+	case errors.Is(err, servers.ErrServerNotFound):
+		writeError(w, http.StatusNotFound, "server_not_found", "no active server has that ID")
+	case errors.Is(err, servers.ErrNotOwner):
+		writeError(w, http.StatusForbidden, "not_owner", "you do not own this server")
+	case errors.Is(err, servers.ErrServerInUse):
+		writeError(w, http.StatusConflict, "server_in_use", "this endpoint is already registered by another player")
+	case errors.Is(err, servers.ErrServerLimit):
+		writeError(w, http.StatusConflict, "server_limit", "active server limit reached")
+	default:
+		writeInternal(w, err)
 	}
 }
 

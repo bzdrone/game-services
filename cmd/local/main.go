@@ -47,6 +47,7 @@ func main() {
 		Leaderboard:    store.NewMemoryLeaderboard(),
 		BoardFiles:     boardfiles.NewFolder(*boardsDir),
 		BoardURL:       issuer + "/boards",
+		Servers:        store.NewMemoryServers(),
 		GoogleClientID: *googleClientID,
 	})
 	if err != nil {

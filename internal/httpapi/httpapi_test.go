@@ -70,12 +70,49 @@ func (c *countingBoards) LoadTop(ctx context.Context, b string) (store.TopList, 
 	return c.Leaderboard.LoadTop(ctx, b)
 }
 
+// countingServers counts server storage calls.
+type countingServers struct {
+	store.Servers
+	calls atomic.Int64
+}
+
+func (c *countingServers) LoadServerByEndpoint(ctx context.Context, service, endpointKey string) (store.Server, error) {
+	c.calls.Add(1)
+	return c.Servers.LoadServerByEndpoint(ctx, service, endpointKey)
+}
+func (c *countingServers) LoadServerByID(ctx context.Context, serverID string) (store.Server, error) {
+	c.calls.Add(1)
+	return c.Servers.LoadServerByID(ctx, serverID)
+}
+func (c *countingServers) SaveServer(ctx context.Context, s store.Server, previousID string, now time.Time) error {
+	c.calls.Add(1)
+	return c.Servers.SaveServer(ctx, s, previousID, now)
+}
+func (c *countingServers) UpdateServerWANPort(ctx context.Context, s store.Server, now time.Time) error {
+	c.calls.Add(1)
+	return c.Servers.UpdateServerWANPort(ctx, s, now)
+}
+func (c *countingServers) ListServiceServers(ctx context.Context, service string, limit int) ([]store.Server, error) {
+	c.calls.Add(1)
+	return c.Servers.ListServiceServers(ctx, service, limit)
+}
+func (c *countingServers) ListPlayerServers(ctx context.Context, playerID string) ([]store.ServerRef, error) {
+	c.calls.Add(1)
+	return c.Servers.ListPlayerServers(ctx, playerID)
+}
+func (c *countingServers) DeleteServer(ctx context.Context, ref store.ServerRef) error {
+	c.calls.Add(1)
+	return c.Servers.DeleteServer(ctx, ref)
+}
+
 type harness struct {
-	t      *testing.T
-	srv    *httptest.Server
-	store  *countingStore
-	boards *countingBoards
-	files  *boardfiles.Memory
+	t       *testing.T
+	srv     *httptest.Server
+	handler http.Handler
+	store   *countingStore
+	boards  *countingBoards
+	servers *countingServers
+	files   *boardfiles.Memory
 }
 
 // newHarness builds the API on in-memory storage. configure, if given, can
@@ -90,11 +127,13 @@ func newHarness(t *testing.T, configure ...func(*app.Settings)) *harness {
 	_, _ = rand.Read(macKey)
 	st := &countingStore{Store: store.NewMemory()}
 	boards := &countingBoards{Leaderboard: store.NewMemoryLeaderboard()}
+	srvs := &countingServers{Servers: store.NewMemoryServers()}
 	files := boardfiles.NewMemory()
 	settings := app.Settings{
 		Issuer: "http://test.invalid", SigningKey: key, SigningKeyID: "k1",
 		MACKey: macKey, PowDifficulty: pow.Fixed(8), Store: st,
 		Leaderboard: boards, BoardFiles: files, BoardURL: "https://boards.test",
+		Servers: srvs,
 	}
 	for _, f := range configure {
 		f(&settings)
@@ -105,7 +144,7 @@ func newHarness(t *testing.T, configure ...func(*app.Settings)) *harness {
 	}
 	srv := httptest.NewServer(built.Handler)
 	t.Cleanup(srv.Close)
-	return &harness{t: t, srv: srv, store: st, boards: boards, files: files}
+	return &harness{t: t, srv: srv, handler: built.Handler, store: st, boards: boards, servers: srvs, files: files}
 }
 
 func (h *harness) do(method, path, token string, body any) (int, map[string]any) {

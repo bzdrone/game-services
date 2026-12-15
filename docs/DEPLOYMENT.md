@@ -289,6 +289,37 @@ They go into every operational profile before they are deployed: their throttles
 
 **Idle cost:** none new.
 
+## Server browser slice (proposed)
+
+Not deployed. What a release with the [server browser first slice](../services/server-browser/first-slice.md) needs:
+
+**Environment variable,** optional:
+
+| Variable | Meaning |
+|---|---|
+| `SERVERS_TABLE_NAME` | The server browser's own DynamoDB table. Unset, the function starts as before and all five server browser routes answer `503 servers_unavailable` |
+
+**A dedicated DynamoDB table:** on-demand billing, partition key `pk` (string) and sort key `sk` (string), no indexes, no streams, and **TTL enabled on the `ttl` attribute** (Unix epoch seconds). Backups and deletion protection are not needed for ephemeral 90-second server leases.
+
+**Permissions,** added to the function's role when `SERVERS_TABLE_NAME` is set:
+
+- **DynamoDB, on the server browser table only:** `GetItem`, `PutItem`, `UpdateItem`, `DeleteItem`, `Query`. `SaveServer` uses `TransactWriteItems` (`PutItem` on each item) and `DeleteServer` uses `DeleteItem` plus `TransactWriteItems` (`DeleteItem` on each item).
+- `DELETE /v1/me` also deletes any servers registered by the player from this table.
+
+**HTTP API:** five new routes, all behind the JWT authorizer. Add each route to every operational profile before deploying (`normal` throttle below; zero in `paused`):
+
+| Route | JWT authorizer | Throttle (*suggested* for development) |
+|---|---|---|
+| `POST /v1/servers` | yes | 5 per second, burst 10 |
+| `GET /v1/servers` | yes | 5 per second, burst 10 |
+| `DELETE /v1/servers/{id}` | yes | 2 per second, burst 5 |
+| `PUT /v1/servers/{id}/wan-port` | yes | 2 per second, burst 5 |
+| `DELETE /v1/servers/{id}/wan-port` | yes | 2 per second, burst 5 |
+
+- Keep the API Gateway endpoint IPv4-only (the default HTTP API endpoint type) so clients and servers behind a typical home NAT share one public IPv4 source address.
+
+**Idle cost:** negligible table storage (empty when no servers are running). No new always-on resources.
+
 ## Open questions
 
 - **Later:** a faster release path than a reviewed apply of the whole deployment, such as a scoped release role or a pipeline. The host has deferred it while the contract keeps changing; it blocks no release.

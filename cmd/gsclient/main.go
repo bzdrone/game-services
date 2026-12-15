@@ -3,6 +3,9 @@
 //	gsclient [-url URL] [-state FILE] create | me | refresh | rename NAME | delete
 //	gsclient [-url URL] [-state FILE] result BOARD RULESET SCORE | board FILE_URL
 //	gsclient [-url URL] [-state FILE] link-nonce | link-google NONCE < ID_TOKEN_FILE
+//	gsclient [-url URL] [-state FILE] server-register SERVICE PORT [-address IP] [-name NAME] [-players N] [-max-players N] [-region REGION] [-wan-port PORT]
+//	gsclient [-url URL] [-state FILE] servers SERVICE [-region REGION] [-has-space] [-q QUERY]
+//	gsclient [-url URL] [-state FILE] server-wan-port SERVER_ID PORT | server-wan-clear SERVER_ID | server-delete SERVER_ID
 //
 // result posts the saved player's own result, finished now; board prints a
 // published board file.
@@ -24,7 +27,9 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -54,6 +59,9 @@ func main() {
 		fmt.Fprintln(os.Stderr, "usage: gsclient [-url URL] [-state FILE] create | me | refresh | rename NAME | delete")
 		fmt.Fprintln(os.Stderr, "       gsclient [-url URL] [-state FILE] result BOARD RULESET SCORE | board FILE_URL")
 		fmt.Fprintln(os.Stderr, "       gsclient [-url URL] [-state FILE] link-nonce | link-google NONCE < ID_TOKEN_FILE")
+		fmt.Fprintln(os.Stderr, "       gsclient [-url URL] [-state FILE] server-register SERVICE PORT [-address IP] [-name NAME] [-players N] [-max-players N] [-region REGION] [-wan-port PORT]")
+		fmt.Fprintln(os.Stderr, "       gsclient [-url URL] [-state FILE] servers SERVICE [-region REGION] [-has-space] [-q QUERY]")
+		fmt.Fprintln(os.Stderr, "       gsclient [-url URL] [-state FILE] server-wan-port SERVER_ID PORT | server-wan-clear SERVER_ID | server-delete SERVER_ID")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -100,6 +108,28 @@ func main() {
 			os.Exit(2)
 		}
 		err = c.linkGoogle(args[1], os.Stdin)
+	case "server-register":
+		err = c.serverRegister(args[1:])
+	case "servers":
+		err = c.serversList(args[1:])
+	case "server-wan-port":
+		if len(args) != 3 {
+			flag.Usage()
+			os.Exit(2)
+		}
+		err = c.serverWANPort(args[1], args[2])
+	case "server-wan-clear":
+		if len(args) != 2 {
+			flag.Usage()
+			os.Exit(2)
+		}
+		err = c.serverWANClear(args[1])
+	case "server-delete":
+		if len(args) != 2 {
+			flag.Usage()
+			os.Exit(2)
+		}
+		err = c.serverDelete(args[1])
 	default:
 		flag.Usage()
 		os.Exit(2)
@@ -252,6 +282,159 @@ func (c *client) board(fileURL string) error {
 	}
 	fmt.Println(string(data))
 	return nil
+}
+
+func (c *client) serverRegister(args []string) error {
+	fs := flag.NewFlagSet("server-register", flag.ContinueOnError)
+	address := fs.String("address", "", "local IPv4 address (auto-detected if omitted)")
+	name := fs.String("name", "", "display name")
+	players := fs.Int("players", 0, "current player count")
+	maxPlayers := fs.Int("max-players", 0, "maximum players (0 = unspecified)")
+	region := fs.String("region", "", "region code")
+	wanPort := fs.Int("wan-port", 0, "optional forwarded WAN port for NAT servers")
+
+	var service, portStr string
+	if len(args) >= 2 && !strings.HasPrefix(args[0], "-") && !strings.HasPrefix(args[1], "-") {
+		service, portStr = args[0], args[1]
+		if err := fs.Parse(args[2:]); err != nil {
+			return err
+		}
+	} else {
+		if err := fs.Parse(args); err != nil {
+			return err
+		}
+		if fs.NArg() != 2 {
+			return errors.New("usage: server-register SERVICE PORT [flags]")
+		}
+		service, portStr = fs.Arg(0), fs.Arg(1)
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		return fmt.Errorf("port %q is not a number", portStr)
+	}
+	addr := *address
+	if addr == "" {
+		addr, err = detectLocalIPv4(c.base)
+		if err != nil {
+			return fmt.Errorf("detect local IPv4: %w (pass -address explicitly)", err)
+		}
+	}
+	body := map[string]any{
+		"service":     service,
+		"address":     addr,
+		"port":        port,
+		"players":     *players,
+		"max_players": *maxPlayers,
+	}
+	if *name != "" {
+		body["display_name"] = *name
+	}
+	if *region != "" {
+		body["region"] = *region
+	}
+	if *wanPort != 0 {
+		body["wan_port"] = *wanPort
+	}
+	var out map[string]any
+	if err := c.authed(http.MethodPost, "/v1/servers", body, &out); err != nil {
+		return err
+	}
+	return printJSON(out)
+}
+
+func (c *client) serversList(args []string) error {
+	fs := flag.NewFlagSet("servers", flag.ContinueOnError)
+	region := fs.String("region", "", "filter by region code")
+	hasSpace := fs.Bool("has-space", false, "only servers with open player slots")
+	q := fs.String("q", "", "case-insensitive name substring")
+
+	var service string
+	if len(args) >= 1 && !strings.HasPrefix(args[0], "-") {
+		service = args[0]
+		if err := fs.Parse(args[1:]); err != nil {
+			return err
+		}
+	} else {
+		if err := fs.Parse(args); err != nil {
+			return err
+		}
+		if fs.NArg() != 1 {
+			return errors.New("usage: servers SERVICE [flags]")
+		}
+		service = fs.Arg(0)
+	}
+	vals := url.Values{}
+	vals.Set("service", service)
+	if *region != "" {
+		vals.Set("region", *region)
+	}
+	if *hasSpace {
+		vals.Set("has_space", "true")
+	}
+	if *q != "" {
+		vals.Set("q", *q)
+	}
+	var out map[string]any
+	if err := c.authed(http.MethodGet, "/v1/servers?"+vals.Encode(), nil, &out); err != nil {
+		return err
+	}
+	return printJSON(out)
+}
+
+func (c *client) serverWANPort(id, portStr string) error {
+	port, err := strconv.Atoi(portStr)
+	if err != nil {
+		return fmt.Errorf("port %q is not a number", portStr)
+	}
+	var out map[string]any
+	if err := c.authed(http.MethodPut, "/v1/servers/"+url.PathEscape(id)+"/wan-port", map[string]any{"port": port}, &out); err != nil {
+		return err
+	}
+	return printJSON(out)
+}
+
+func (c *client) serverWANClear(id string) error {
+	var out map[string]any
+	if err := c.authed(http.MethodDelete, "/v1/servers/"+url.PathEscape(id)+"/wan-port", nil, &out); err != nil {
+		return err
+	}
+	return printJSON(out)
+}
+
+func (c *client) serverDelete(id string) error {
+	if err := c.authed(http.MethodDelete, "/v1/servers/"+url.PathEscape(id), nil, nil); err != nil {
+		return err
+	}
+	fmt.Println("server deleted")
+	return nil
+}
+
+// detectLocalIPv4 determines the host's outbound local IPv4 address using a
+// connectionless UDP socket dial (no packets are sent).
+func detectLocalIPv4(baseURL string) (string, error) {
+	target := "192.0.2.1:443"
+	if u, err := url.Parse(baseURL); err == nil {
+		host := u.Hostname()
+		if host != "" && host != "localhost" {
+			if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+				port := u.Port()
+				if port == "" {
+					port = "443"
+				}
+				target = net.JoinHostPort(host, port)
+			}
+		}
+	}
+	conn, err := net.Dial("udp4", target)
+	if err != nil {
+		return "", err
+	}
+	defer conn.Close()
+	udpAddr, ok := conn.LocalAddr().(*net.UDPAddr)
+	if !ok || udpAddr.IP == nil {
+		return "", errors.New("could not read local UDP address")
+	}
+	return udpAddr.IP.String(), nil
 }
 
 // authed makes a request with the saved access token, refreshing it once if

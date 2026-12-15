@@ -13,6 +13,7 @@ import (
 	"gameservices/internal/leaderboards"
 	"gameservices/internal/login"
 	"gameservices/internal/pow"
+	"gameservices/internal/servers"
 	"gameservices/internal/store"
 	"gameservices/internal/tokens"
 )
@@ -32,6 +33,9 @@ type Settings struct {
 	// BoardFiles publishes board files, served at BoardURL.
 	BoardFiles leaderboards.Publisher
 	BoardURL   string
+	// Servers stores game server listings, in their own table. Optional:
+	// when nil, the server browser routes answer 503 servers_unavailable.
+	Servers store.Servers
 	// GoogleClientID enables Google linking when set. It is public.
 	GoogleClientID string
 	// GoogleKeysURL defaults to Google's published keys; tests use a fake.
@@ -45,6 +49,7 @@ type Built struct {
 	Verifier *tokens.Verifier
 	Service  *login.Service
 	Boards   *leaderboards.Service
+	Servers  *servers.Service
 }
 
 // Build wires the service. Zero lifetimes default to 15 minutes for access
@@ -81,7 +86,11 @@ func Build(s Settings) (*Built, error) {
 		svc.WithGoogle(google)
 	}
 	boards := leaderboards.NewService(leaderboards.Boards, s.Leaderboard, s.Store, s.BoardFiles, s.BoardURL, s.Now)
-	return &Built{Handler: httpapi.New(svc, boards, verifier), Verifier: verifier, Service: svc, Boards: boards}, nil
+	var srvs *servers.Service
+	if s.Servers != nil {
+		srvs = servers.NewService(s.Servers, s.Store, s.Now)
+	}
+	return &Built{Handler: httpapi.New(svc, boards, srvs, verifier), Verifier: verifier, Service: svc, Boards: boards, Servers: srvs}, nil
 }
 
 // WellKnownHandler serves the OpenID configuration and JWKS documents. On AWS
